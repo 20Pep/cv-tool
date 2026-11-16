@@ -65,6 +65,16 @@ describe('filename', () => {
         'cv',
       ),
     ).toBe('Pedro_Espejo_Pariani_CV.pdf');
+
+    expect(
+      buildPdfFilename(
+        {
+          fullName: 'Pedro Espejo Pariani',
+          position: 'You are the person they are looking for',
+        },
+        'cv',
+      ),
+    ).toBe('Pedro_Espejo_Pariani_CV.pdf');
   });
 
   it('conserva el titular completo del CV', () => {

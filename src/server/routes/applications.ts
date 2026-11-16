@@ -4,7 +4,7 @@ import path from 'node:path';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { extractKeywords, matchKeywords } from '../../shared/keywords.js';
 import { detectLanguage } from '../../shared/language.js';
-import { resolvePosition } from '../../shared/position.js';
+import { isGenericPosition, resolvePosition } from '../../shared/position.js';
 import {
   ApplicationStatus,
   CreateApplicationRequest,
@@ -165,9 +165,11 @@ export function registerApplicationRoutes(
     const position =
       resolvePosition({
         explicit: parsed.data.position,
-        headline: parsed.data.tailoredCv.headline ?? stored.profile.basics.headline,
+        headline: parsed.data.tailoredCv.headline,
         suggested: meta.suggestedPosition,
-      }) || 'Puesto no indicado';
+      }) ||
+      resolvePosition({ headline: stored.profile.basics.headline }) ||
+      'Puesto no indicado';
     const rendered = await renderApplicationPdfs({
       profile: stored.profile,
       tailoredCv,
@@ -262,9 +264,11 @@ export function registerApplicationRoutes(
     const position =
       resolvePosition({
         explicit: parsed.data.position,
-        headline: parsed.data.tailoredCv.headline ?? stored.profile.basics.headline,
+        headline: parsed.data.tailoredCv.headline,
         suggested: meta.suggestedPosition,
-      }) || 'Puesto no indicado';
+      }) ||
+      resolvePosition({ headline: stored.profile.basics.headline }) ||
+      'Puesto no indicado';
     const fullName = stored.profile.basics.fullName;
 
     try {
@@ -416,13 +420,17 @@ export function registerApplicationRoutes(
     }
 
     const stored = getStoredProfile(db);
+    const displayPosition =
+      stored !== null && isGenericPosition(application.position)
+        ? resolvePosition({ headline: stored.profile.basics.headline }) || application.position
+        : application.position;
     const downloadName =
       stored === null
         ? filename
         : buildPdfFilename(
             {
               fullName: stored.profile.basics.fullName,
-              position: application.position,
+              position: displayPosition,
             },
             kind,
           );

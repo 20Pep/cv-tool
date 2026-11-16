@@ -166,6 +166,22 @@ describe('tracker de postulaciones', () => {
     );
   });
 
+  it('no muestra una frase genérica como puesto en filas viejas sin titular', async () => {
+    test = await createTestContext();
+    const seeded = createApplication(test.context.db, {
+      company: 'Ketos Delphin',
+      position: 'You are the person they are looking for',
+      jobText: 'Búsqueda de una persona con conocimientos en C# y .NET.',
+      matchPct: 60,
+      missingKeywords: [],
+      cvPath: 'cv.pdf',
+      letterPath: 'letter.pdf',
+      tailoredJson: '{}',
+    });
+
+    expect(seeded.position).toBe('Puesto no indicado');
+  });
+
   it('rechaza un estado inválido', async () => {
     test = await createTestContext();
     const seeded = seedApplication();

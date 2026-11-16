@@ -10,7 +10,7 @@
 - [x] Desmarcarla después de generar la oculta y no la guarda; volver a
       marcarla la recupera. Si la preview se generó sin carta, la UI avisa que
       hay que volver a generar para incluirla.
-- [x] 191 tests + 5 E2E pasan.
+- [x] 193 tests + 5 E2E pasan.
 
 ## Nombres de archivo y puesto del tracker (2026-11-15)
 
@@ -22,7 +22,10 @@
       caracteres del titular.
 - [x] Filas viejas: el puesto se deriva del `headline` guardado y la descarga
       reconstruye el nombre correcto, sin reescribir la base.
-- [x] 188 tests + 4 E2E pasan. Nombre verificado:
+- [x] Refuerzo: frases como *“You are the person they are looking for”* ya no
+      pasan como puesto; si el titular del CV también es genérico se usa el del
+      perfil, y si no hay ninguno el archivo sale `Nombre_CV.pdf`.
+- [x] 193 tests + 5 E2E pasan. Nombre verificado:
       `Ana_Perez_Analista_de_datos_con_foco_en_IA_CV.pdf`.
 - [ ] Los archivos ya generados conservan su nombre viejo **en disco**; las
       descargas ya salen bien. Si querés, un backfill puede renombrarlos.

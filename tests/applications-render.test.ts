@@ -107,6 +107,36 @@ describe('render de PDFs sin guardar', () => {
     expect(response.headers['content-disposition']).not.toContain('persona');
   });
 
+  it('cae al titular del perfil si el del CV es una frase genérica', async () => {
+    test = await createTestContext();
+    await test.context.app.inject({
+      method: 'PUT',
+      url: '/api/profile',
+      headers: authHeaders(),
+      payload: { profile },
+    });
+
+    const response = await test.context.app.inject({
+      method: 'POST',
+      url: '/api/applications/render',
+      headers: authHeaders(),
+      payload: {
+        jobText:
+          'You are the person they are looking for. Join our team and grow with us in a great place.',
+        tailoredCv: {
+          ...tailoredCv,
+          headline: 'You are the person they are looking for',
+        },
+        coverLetter,
+        kind: 'cv',
+      },
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-disposition']).toContain('Analista_de_datos');
+    expect(response.headers['content-disposition']).not.toContain('You_are');
+  });
+
   it('genera la carta con el mismo endpoint', async () => {
     test = await createTestContext();
     await test.context.app.inject({

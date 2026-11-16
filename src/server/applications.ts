@@ -320,12 +320,9 @@ function resolveStoredPosition(position: string, tailoredJson: string | null): s
   }
 
   const headline = readHeadline(tailoredJson);
+  const resolved = resolvePosition({ headline: headline ?? '' });
 
-  if (headline === undefined) {
-    return position;
-  }
-
-  return resolvePosition({ headline }) || position;
+  return resolved.length > 0 ? resolved : 'Puesto no indicado';
 }
 
 function readHeadline(tailoredJson: string | null): string | undefined {

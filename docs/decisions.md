@@ -913,6 +913,14 @@ la oferta (“búsqueda de una persona con conocimientos en…”), no el puesto
 `.NET`, ruta de render/guardado y fila legacy) + 4 E2E con nombre exacto
 `Ana_Perez_Analista_de_datos_con_foco_en_IA_CV.pdf`.
 
+**Refuerzo (2026-11-16):** una descarga real salió como
+`Pedro_Espejo_Pariani_You_are_the_person_they_are_looking_for_CV.pdf`. Se agregó
+detección de frases con pronombre/verbo (`you are`, `we are`, `looking for`,
+`join our`, equivalentes en español) y, si el titular del CV también es
+genérico, se usa el titular del perfil; si ninguno sirve, el archivo va sin
+puesto (`Nombre_CV.pdf`). Las filas viejas sin titular muestran “Puesto no
+indicado” en vez de la frase. Total: **193 tests** + 5 E2E.
+
 ## 2026-11-15 — Carta de presentación opcional
 
 ### D-045 — Elegir si se genera la carta
@@ -935,7 +943,7 @@ la oferta (“búsqueda de una persona con conocimientos en…”), no el puesto
   inexistente por API devuelve 400.
 - El asunto de la carta y el nombre del archivo siguen usando el puesto del CV.
 
-**Tests:** 191 unitarios (generación sin carta, guardado con `letterPath: null`,
+**Tests:** 193 unitarios (generación sin carta, guardado con `letterPath: null`,
 descarga de carta inexistente) + 5 E2E (flujo solo CV con checkbox y tracker).
 
 ## [VERIFICAR] de PROJECT.md §10.2

@@ -19,6 +19,8 @@ const GENERIC_START =
   /^(?:(?:un|una|el|la)\s+)?(?:persona|personas|candidat[oa]s?|postulante|colaborador(?:a)?|alguien|gente|busqueda|buscamos|se busca|postulacion)\b/;
 const GENERIC_ENGLISH_START =
   /^(?:a\s+)?(?:person|people|candidate|applicant|someone)\b|^professional\b.*\bwith\b/;
+const SENTENCE_LIKE =
+  /^(?:you|we|they|he|she|i|it|vos|usted|nosotros|ellos|ellas|yo|el|ella)\b|\b(?:you are|we are|they are|i am|this is|that is|estamos buscando|se busca|sumate|unite)\b|\b(?:looking for|seeking|hiring|join our|join us)\b/;
 const GENERIC_CONTENT =
   /\bcon\s+(?:conocimientos|experiencia)\b|\bwith\s+(?:knowledge|experience)\b/;
 const SECTION_HEADER =
@@ -40,6 +42,7 @@ export function isGenericPosition(value: string): boolean {
   return (
     GENERIC_START.test(normalized) ||
     GENERIC_ENGLISH_START.test(normalized) ||
+    SENTENCE_LIKE.test(normalized) ||
     GENERIC_CONTENT.test(normalized) ||
     SECTION_HEADER.test(normalized) ||
     PLACEHOLDER.test(normalized) ||

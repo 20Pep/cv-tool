@@ -7,6 +7,8 @@ describe('puesto de la postulación', () => {
     expect(isGenericPosition('Búsqueda de una persona con conocimientos en C# y .NET')).toBe(true);
     expect(isGenericPosition('profesional con experiencia en datos')).toBe(true);
     expect(isGenericPosition('We are looking for a person with experience in backend')).toBe(true);
+    expect(isGenericPosition('You are the person they are looking for')).toBe(true);
+    expect(isGenericPosition('You are the person we need')).toBe(true);
     expect(isGenericPosition('Requisitos')).toBe(true);
     expect(isGenericPosition('Sobre nosotros')).toBe(true);
     expect(isGenericPosition('Puesto no indicado')).toBe(true);
