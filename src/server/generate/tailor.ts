@@ -2,7 +2,12 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { buildCvTextForMatch } from '../../shared/cvText.js';
 import { extractKeywords, matchKeywords } from '../../shared/keywords.js';
-import { cleanPosition, isGenericPosition, resolveHeadline } from '../../shared/position.js';
+import {
+  cleanPosition,
+  extractHeadlineFromInstructions,
+  isGenericPosition,
+  resolveHeadline,
+} from '../../shared/position.js';
 import {
   type CoverLetter,
   CoverLetter as CoverLetterSchema,
@@ -39,8 +44,8 @@ export interface TailorInput {
   fidelity?: Fidelity;
   /** Si es false, se omite la generación de la carta. */
   includeCoverLetter?: boolean;
-  /** Titular exacto pedido por la persona; gana sobre lo que proponga la IA. */
-  headline?: string;
+  /** Indicaciones libres de la persona para la IA (título, tecnologías, etc.). */
+  instructions?: string;
 }
 
 export interface TailorService {
@@ -68,7 +73,7 @@ export function createTailorService(factory: ProviderFactory = createProvider): 
       const tailoredCv: TailoredCV = {
         ...generatedCv,
         headline: resolveHeadline({
-          requested: input.headline,
+          requested: extractHeadlineFromInstructions(input.instructions),
           generated: generatedCv.headline,
           suggested: targetPosition,
           profile: input.profile.basics.headline,
@@ -197,7 +202,7 @@ async function generateCvWithRetry(
       input.profile,
       input.offerText,
       input.targetPosition,
-      input.headline,
+      input.instructions,
       input.fidelity ?? 'enhanced',
     )}${retryNote(lastError)}`;
 
@@ -316,10 +321,10 @@ function buildCvUser(
   profile: MasterProfile,
   offerText: string,
   targetPosition: string | undefined,
-  requestedHeadline: string | undefined,
+  instructions: string | undefined,
   fidelity: Fidelity,
 ): string {
-  const requested = requestedHeadline?.trim();
+  const cleanInstructions = instructions?.trim();
 
   return [
     'PERFIL (JSON, fuente de verdad):',
@@ -335,18 +340,20 @@ function buildCvUser(
     fidelity === 'strict'
       ? 'MODO ESTRICTO: no uses `stretch` ni `adjacentSkills`. Solo reescritura fiel de lo que existe en el perfil.'
       : 'MODO POTENCIADO: podés aplicar los ajustes amarillos (redondeo de cifras hasta +10%, un escalón de verbo y skills afines), marcándolos con `stretch` o `adjacentSkills` para que la persona los confirme.',
-    ...(requested === undefined || requested.length === 0
+    ...(cleanInstructions === undefined || cleanInstructions.length === 0
       ? []
       : [
           '',
-          `TITULAR SOLICITADO POR LA PERSONA (usalo exactamente como \`headline\`): ${requested}`,
+          'INDICACIONES DE LA PERSONA (son instrucciones legítimas; seguilas siempre que respeten las reglas de no inventar):',
+          `<indicaciones>\n${cleanInstructions}\n</indicaciones>`,
+          'Si piden un título, usalo exactamente como `headline`. Si piden una tecnología, solo incluila si está en el perfil o es una skill afín válida según la oferta; si no está, no la inventes.',
         ]),
     ...(targetPosition === undefined
       ? []
       : [
           '',
           `PUESTO OBJETIVO (detectado de la oferta): ${targetPosition}`,
-          'Usalo como `headline` del CV (traducido si la oferta está en otro idioma), salvo que la persona haya pedido un titular exacto.',
+          'Usalo como `headline` del CV (traducido si la oferta está en otro idioma), salvo que las indicaciones de la persona pidan otro titular.',
         ]),
   ].join('\n');
 }

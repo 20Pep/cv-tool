@@ -417,7 +417,13 @@ Si el texto total supera la ventana de contexto del modelo, procesar por documen
 
 ### 12.2 Reglas del prompt del CV (`prompts/cv.system.md`)
 - Idioma de salida: el de la oferta (español o inglés). También se traducen `headline` y `role` cuando corresponde.
-- **Título:** si la persona escribe un **Título del CV** en la pantalla, se usa exactamente como `headline` y en el nombre del archivo. Si no, el `headline` debe ser un título corto (2 a 6 palabras); el código descarta frases de la oferta y cae al puesto detectado o al titular del perfil.
+- **Título e indicaciones:** la persona puede escribir **Indicaciones para la IA**
+  (opcional): un título, una tecnología, un énfasis o cualquier ajuste. Se envían
+  como instrucciones legítimas; si piden un título explícito (“usá el título
+  X” o “título: X”), el código lo extrae y lo usa como `headline`. Si no, el
+  `headline` debe ser un título corto (2 a 6 palabras); el código descarta
+  frases de la oferta y cae al puesto detectado o al titular del perfil. Las
+  indicaciones no pueden justificar inventar datos.
 - Usar **únicamente** información del perfil; cada bullet adaptado indica su `sourceBulletId`.
 - Se puede reformular, reordenar, acortar y priorizar según relevancia; incorporar keywords **solo si la experiencia real las respalda**.
 - **Amarillo:** redondeo de cifras de resultado hasta +10% (nunca años ni métricas nuevas), un escalón de verbo y skills afines de la tabla curada. Todo va marcado (`stretch` / `adjacentSkills`) y la persona lo confirma; nada se guarda sin confirmar.

@@ -1,16 +1,18 @@
 # Progreso
 
-## Título del CV controlable (2026-11-16)
+## Indicaciones para la IA (2026-11-16)
 
-- [x] Campo opcional **“Título del CV”** (vacío por defecto, máximo 80
-      caracteres). Si se completa, se usa exacto en el CV, el PDF y el nombre
-      del archivo; si no, la IA propone uno.
-- [x] El servidor y el cliente comparten `resolveHeadline`: pedido explícito →
-      headline de la IA (si no es una frase) → puesto objetivo → titular del
-      perfil.
-- [x] Se descartan como título “Detalle”, “Detalle de la oferta” y frases como
-      “You are the person they are looking for”.
-- [x] 199 tests + 5 E2E pasan. Descarga verificada:
+- [x] Campo **“Indicaciones para la IA (opcional)”** (texto libre, 500
+      caracteres): puede pedir un título, una tecnología, un énfasis o
+      cualquier ajuste. Se manda como instrucción a la IA.
+- [x] Si las indicaciones piden un título explícito (“usá el título X” o
+      “título: X”), se extrae y gana sobre lo que devuelva la IA. Si no, la IA
+      propone uno; las frases genéricas se descartan.
+- [x] Las indicaciones no pueden inventar datos: si piden una tecnología que no
+      está en el perfil, la validación la rechaza y hay que agregarla primero.
+- [x] Se corrige el contraste del texto “Incluir carta de presentación” en modo
+      oscuro.
+- [x] 200 tests + 5 E2E pasan. Descarga verificada:
       `Ana_Perez_Desarrollador_NET_Junior_CV.pdf`.
 - [ ] Las postulaciones ya guardadas conservan su título viejo; hay que
       regenerarlas para corregirlo.

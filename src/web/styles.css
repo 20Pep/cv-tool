@@ -64,6 +64,10 @@ body {
   color: #f8fafc;
 }
 
+.dark .text-slate-800 {
+  color: #e2e8f0;
+}
+
 .dark .text-slate-700 {
   color: #cbd5e1;
 }

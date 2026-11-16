@@ -946,33 +946,43 @@ indicado” en vez de la frase. Total: **193 tests** + 5 E2E.
 **Tests:** 193 unitarios (generación sin carta, guardado con `letterPath: null`,
 descarga de carta inexistente) + 5 E2E (flujo solo CV con checkbox y tracker).
 
-## 2026-11-16 — Título del CV controlable
+## 2026-11-16 — Indicaciones para la IA
 
-### D-046 — Campo opcional “Título del CV” y saneamiento del headline
+### D-046 — Campo “Indicaciones para la IA” y saneamiento del headline
 
 **Síntoma:** una generación quedó con el título del CV
 `You are the person they are looking for if you have` y el archivo
 `..._Detalle_CV.pdf`. La IA devolvió una frase de la oferta como `headline` y
-la heurística capturó “Detalle” (título de sección).
+la heurística capturó “Detalle” (título de sección). Además, el texto de
+“Incluir carta de presentación” no se leía en modo oscuro (`text-slate-800`
+sin override).
 
 **Arreglo:**
 
-- Nuevo campo opcional **“Título del CV”** en la pantalla de postulación
-  (máximo 80 caracteres, vacío por defecto). Se envía como `headline`; si está
-  presente, se usa exacto en el CV, el PDF y el nombre del archivo. También se
-  incluye en el prompt como `TITULAR SOLICITADO POR LA PERSONA`.
-- `resolveHeadline` (en `src/shared/position.ts`) se comparte entre servidor y
-  cliente: pedido explícito → headline de la IA (si no es genérico) → puesto
-  objetivo → titular del perfil → sin titular.
+- El campo nuevo es **“Indicaciones para la IA (opcional)”**, un texto libre
+  (máximo 500 caracteres), no un título fijo. Sirve para pedir un título, una
+  tecnología, un énfasis o cualquier ajuste: “usá el título X”, “agregá Docker
+  si está en mi perfil”, “destacá la experiencia con C#”.
+- Se envía en `instructions` y el prompt lo trata como instrucción legítima de
+  la persona, separada de la oferta. No puede justificar inventar datos: si
+  pide una tecnología que no está en el perfil, la validación la rechaza y hay
+  que agregarla primero al perfil.
+- Si las indicaciones piden un título explícito, `extractHeadlineFromInstructions`
+  lo extrae (comillas o “título: …”) y gana sobre la IA. Si no piden título, se
+  usa el que devuelve la IA; si es una frase genérica, se descarta y se cae al
+  puesto objetivo o al titular del perfil.
+- `resolveHeadline` se comparte entre servidor y cliente: el cliente aplica el
+  mismo reemplazo después del preview, así una respuesta mockeada o un servidor
+  viejo tampoco muestran una frase como título.
 - Se agregan “Detalle” / “Detalle de la oferta” y frases con pronombre/verbo
   (`you are`, `looking for`, etc.) a los descartes.
-- El cliente aplica el mismo reemplazo después del preview, así una respuesta
-  mockeada o un servidor viejo tampoco muestran una frase como título.
+- Se agrega el override `.dark .text-slate-800` y se usa `text-slate-900` en el
+  checkbox para que el texto se lea en modo oscuro.
 - Las postulaciones ya guardadas conservan su título viejo; se puede regenerar
-  con el campo nuevo.
+  con las indicaciones nuevas.
 
-**Tests:** 199 unitarios + 5 E2E (título explícito en preview, descarga
-`Ana_Perez_Desarrollador_NET_Junior_CV.pdf` y tracker).
+**Tests:** 200 unitarios + 5 E2E (indicaciones con título explícito, descarga
+`Ana_Perez_Desarrollador_NET_Junior_CV.pdf`, tracker y extracción del título).
 
 ## [VERIFICAR] de PROJECT.md §10.2
 

@@ -320,8 +320,8 @@ export const PreviewApplicationRequest = z
     url: z.string().optional(),
     /** Si es false, se genera solo el CV (sin carta). */
     includeCoverLetter: z.boolean().optional(),
-    /** Título exacto que la persona quiere para el CV (opcional). */
-    headline: z.string().max(80).optional(),
+    /** Indicaciones libres para la IA (título, tecnologías, énfasis, etc.). */
+    instructions: z.string().max(500).optional(),
   })
   .strict();
 

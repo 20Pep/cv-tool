@@ -76,7 +76,7 @@ export function resolvePosition({ explicit, headline, suggested }: PositionSourc
 }
 
 export interface HeadlineSources {
-  /** Titular exacto pedido por la persona. */
+  /** Titular extraído de las indicaciones de la persona. */
   requested?: string;
   /** Titular propuesto por la IA. */
   generated?: string;
@@ -103,4 +103,39 @@ export function resolveHeadline({
   return candidates.find(
     (candidate, index) => candidate.length > 0 && (index === 0 || !isGenericPosition(candidate)),
   );
+}
+
+/**
+ * Si las indicaciones piden explícitamente un título ("usá el título X",
+ * "título: X"), lo extrae para que la IA no pueda ignorarlo. Si solo piden
+ * otras cosas ("agregá Docker"), devuelve undefined y la IA decide.
+ */
+export function extractHeadlineFromInstructions(
+  instructions: string | undefined,
+): string | undefined {
+  if (instructions === undefined || instructions.trim().length === 0) {
+    return undefined;
+  }
+
+  if (!/\b(?:t[ií]tulo|titular|headline)\b/i.test(instructions)) {
+    return undefined;
+  }
+
+  const quoted = /["“”'‘’]([^"“”'‘’\n]{2,80})["“”'‘’]/.exec(instructions);
+
+  if (quoted?.[1] !== undefined) {
+    const candidate = cleanPosition(quoted[1]);
+    return candidate.length > 0 ? candidate : undefined;
+  }
+
+  const afterLabel = /(?:t[ií]tulo|titular|headline)\s*(?::|como)\s*([^\n.]{2,80})/i.exec(
+    instructions,
+  );
+
+  if (afterLabel?.[1] !== undefined) {
+    const candidate = cleanPosition(afterLabel[1]);
+    return candidate.length > 0 && !isGenericPosition(candidate) ? candidate : undefined;
+  }
+
+  return undefined;
 }

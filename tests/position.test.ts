@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   cleanPosition,
+  extractHeadlineFromInstructions,
   isGenericPosition,
   resolveHeadline,
   resolvePosition,
@@ -63,6 +64,17 @@ describe('puesto de la postulación', () => {
         suggested: 'Puesto no indicado',
       }),
     ).toBe('');
+  });
+
+  it('extrae un título pedido explícitamente en las indicaciones', () => {
+    expect(extractHeadlineFromInstructions('Usá el título "Desarrollador .NET Junior"')).toBe(
+      'Desarrollador .NET Junior',
+    );
+    expect(extractHeadlineFromInstructions('Poné como título: Backend Engineer')).toBe(
+      'Backend Engineer',
+    );
+    expect(extractHeadlineFromInstructions('Agregá Docker si está en mi perfil')).toBeUndefined();
+    expect(extractHeadlineFromInstructions('Poné un título llamativo')).toBeUndefined();
   });
 
   it('el titular pedido por la persona gana sobre todo', () => {

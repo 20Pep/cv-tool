@@ -3,7 +3,7 @@ import { Link } from 'react-router';
 import type { z } from 'zod';
 import { buildCvTextForMatch, exportLetterText } from '../../shared/cvText';
 import { extractKeywords, matchKeywords } from '../../shared/keywords';
-import { resolveHeadline } from '../../shared/position';
+import { extractHeadlineFromInstructions, resolveHeadline } from '../../shared/position';
 import {
   type ApplicationInfo,
   ApplicationResponse as ApplicationResponseSchema,
@@ -62,7 +62,7 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
   const [profile, setProfile] = useState<MasterProfile | null>(initialProfile ?? null);
   const [offerText, setOfferText] = useState(readOfferDraft);
   const [includeCoverLetter, setIncludeCoverLetter] = useState(readIncludeCoverLetter);
-  const [headlineInput, setHeadlineInput] = useState('');
+  const [instructions, setInstructions] = useState('');
   const [preview, setPreview] = useState<PreviewApplicationResponse | null>(null);
   const [cvJson, setCvJson] = useState('');
   const [letterJson, setLetterJson] = useState('');
@@ -131,7 +131,7 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
     generationAbort.current?.abort();
     const controller = new AbortController();
     generationAbort.current = controller;
-    const requestedHeadline = headlineInput.trim();
+    const cleanInstructions = instructions.trim();
 
     setGenerating(true);
     setRetryable(false);
@@ -146,17 +146,17 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
         {
           offerText,
           includeCoverLetter,
-          ...(requestedHeadline.length === 0 ? {} : { headline: requestedHeadline }),
+          ...(cleanInstructions.length === 0 ? {} : { instructions: cleanInstructions }),
         },
         PreviewApplicationResponseSchema,
         controller.signal,
       );
 
-      // El titular pedido por la persona (o el fallback del perfil) se aplica
-      // también en el cliente, para que el CV y el nombre del archivo coincidan
-      // incluso si el servidor/AI devuelve una frase genérica.
+      // El titular pedido en las indicaciones (o el fallback del perfil) se
+      // aplica también en el cliente, para que el CV y el nombre del archivo
+      // coincidan aunque el servidor/AI devuelva una frase genérica.
       const chosenHeadline = resolveHeadline({
-        requested: requestedHeadline,
+        requested: extractHeadlineFromInstructions(cleanInstructions),
         generated: result.tailoredCv.headline,
         suggested: result.suggestedPosition,
         profile: profile?.basics.headline,
@@ -510,20 +510,26 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
             </p>
 
             <label className="mt-4 block">
-              <span className="text-sm font-medium text-slate-700">Título del CV (opcional)</span>
-              <input
-                value={headlineInput}
-                onChange={(event: ChangeEvent<HTMLInputElement>) =>
-                  setHeadlineInput(event.target.value)
+              <span className="text-sm font-medium text-slate-700">
+                Indicaciones para la IA (opcional)
+              </span>
+              <textarea
+                value={instructions}
+                onChange={(event: ChangeEvent<HTMLTextAreaElement>) =>
+                  setInstructions(event.target.value)
                 }
                 disabled={generating || saved !== null}
-                maxLength={80}
-                placeholder="Ej.: Desarrollador .NET Junior"
-                className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-500 focus:ring-2 focus:ring-slate-200 disabled:cursor-not-allowed disabled:bg-slate-100"
+                maxLength={500}
+                rows={3}
+                placeholder={
+                  'Ej.: usá el título "Desarrollador .NET Junior"; destacá la experiencia con C#; agregá Docker si está en mi perfil.'
+                }
+                className="mt-2 w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm leading-6 text-slate-900 outline-none transition focus:border-slate-500 focus:ring-2 focus:ring-slate-200 disabled:cursor-not-allowed disabled:bg-slate-100"
               />
               <span className="mt-1 block text-xs leading-5 text-slate-500">
-                Se usa como titular del CV y en el nombre del archivo. Si lo dejás vacío, se usa el
-                puesto detectado o el titular de tu perfil.
+                Se envía a la IA como instrucción: puede pedir un título, una tecnología, un énfasis
+                o cualquier ajuste. La IA solo puede usar datos de tu perfil; si pedís una
+                tecnología que no está, agregala primero en Perfil.
               </span>
             </label>
 
@@ -537,10 +543,10 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
                   setIncludeCoverLetter(next);
                   writeIncludeCoverLetter(next);
                 }}
-                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-400"
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 accent-emerald-600 focus:ring-slate-400"
               />
               <span>
-                <span className="block text-sm font-medium text-slate-800">
+                <span className="block text-sm font-medium text-slate-900">
                   Incluir carta de presentación
                 </span>
                 <span className="mt-0.5 block text-xs leading-5 text-slate-500">

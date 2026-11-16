@@ -145,13 +145,13 @@ describe('TailorService', () => {
     expect(preview.tailoredCv.headline).toBe(profile.basics.headline);
   });
 
-  it('usa el titular exacto pedido por la persona', async () => {
+  it('usa el titular pedido en las indicaciones de la persona', async () => {
     const service = createTailorService(async () => providerFromCv(cvResponse));
     const preview = await service.preview({
       profile,
       offerText,
       model: { provider: 'fake', model: 'fake' },
-      headline: 'Desarrollador .NET Junior',
+      instructions: 'Usá el título "Desarrollador .NET Junior"',
     });
 
     expect(preview.tailoredCv.headline).toBe('Desarrollador .NET Junior');

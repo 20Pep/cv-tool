@@ -98,7 +98,9 @@ export function registerApplicationRoutes(
         },
         fidelity: settings.fidelity ?? 'enhanced',
         includeCoverLetter: parsed.data.includeCoverLetter ?? true,
-        ...(parsed.data.headline === undefined ? {} : { headline: parsed.data.headline }),
+        ...(parsed.data.instructions === undefined
+          ? {}
+          : { instructions: parsed.data.instructions }),
       });
     } catch (error) {
       if (error instanceof TailorError) {

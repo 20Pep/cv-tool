@@ -187,8 +187,8 @@ test('solo CV: la carta se puede omitir en la vista previa y en el tracker', asy
   await expect(checkbox).toBeChecked();
   await checkbox.uncheck();
 
-  // El título pedido por la persona manda sobre lo que devuelve la IA.
-  await page.getByPlaceholder('Ej.: Desarrollador .NET Junior').fill('Desarrollador .NET Junior');
+  // Las indicaciones pueden pedir un título; se extrae para que la IA no lo ignore.
+  await page.getByPlaceholder(/usá el título/i).fill('Usá el título "Desarrollador .NET Junior"');
 
   await page.getByRole('button', { name: 'Generar vista previa' }).click();
   await expect(page.getByRole('heading', { name: 'Vista previa del CV' })).toBeVisible();

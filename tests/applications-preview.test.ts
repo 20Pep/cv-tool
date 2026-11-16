@@ -89,11 +89,11 @@ describe('API de vista previa de postulación', () => {
     expect(preview.suggestedPosition).toBe('Analista de Datos');
   });
 
-  it('pasa el título pedido al generador', async () => {
+  it('pasa las indicaciones de la persona al generador', async () => {
     let received: string | undefined;
     const recordingTailor: TailorService = {
       async preview(input) {
-        received = input.headline;
+        received = input.instructions;
         return fakeTailor.preview(input);
       },
     };
@@ -111,11 +111,14 @@ describe('API de vista previa de postulación', () => {
       method: 'POST',
       url: '/api/applications/preview',
       headers: authHeaders(),
-      payload: { offerText, headline: 'Desarrollador .NET Junior' },
+      payload: {
+        offerText,
+        instructions: 'Usá el título "Desarrollador .NET Junior"',
+      },
     });
 
     expect(response.statusCode).toBe(200);
-    expect(received).toBe('Desarrollador .NET Junior');
+    expect(received).toBe('Usá el título "Desarrollador .NET Junior"');
   });
 
   it('rechaza una oferta demasiado corta', async () => {
