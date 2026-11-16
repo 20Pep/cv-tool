@@ -318,6 +318,8 @@ export const PreviewApplicationRequest = z
     offerText: z.string().min(50, 'La oferta es demasiado corta.'),
     draftText: z.string().optional(),
     url: z.string().optional(),
+    /** Si es false, se genera solo el CV (sin carta). */
+    includeCoverLetter: z.boolean().optional(),
   })
   .strict();
 
@@ -325,7 +327,7 @@ export type PreviewApplicationRequest = z.infer<typeof PreviewApplicationRequest
 
 export const PreviewApplicationResponse = z.object({
   tailoredCv: TailoredCV,
-  coverLetter: CoverLetter,
+  coverLetter: CoverLetter.optional(),
   keywords: KeywordMatch,
   suggestedCompany: z.string(),
   suggestedPosition: z.string(),
@@ -353,7 +355,7 @@ export const CreateApplicationRequest = z
     url: z.string().optional(),
     jobText: z.string().min(50, 'La oferta es demasiado corta.'),
     tailoredCv: TailoredCV,
-    coverLetter: CoverLetter,
+    coverLetter: CoverLetter.optional(),
   })
   .strict();
 

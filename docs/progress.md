@@ -1,5 +1,17 @@
 # Progreso
 
+## Carta de presentación opcional (2026-11-15)
+
+- [x] Checkbox **“Incluir carta de presentación”** antes de generar, activado
+      por defecto y recordado en el navegador.
+- [x] Sin carta: no se llama al modelo para redactarla (menos tiempo y
+      tokens), no aparece en la vista previa, no se ofrece descarga/copiado y
+      no se guarda (`letterPath: null`). El tracker no muestra el link “Carta”.
+- [x] Desmarcarla después de generar la oculta y no la guarda; volver a
+      marcarla la recupera. Si la preview se generó sin carta, la UI avisa que
+      hay que volver a generar para incluirla.
+- [x] 191 tests + 5 E2E pasan.
+
 ## Nombres de archivo y puesto del tracker (2026-11-15)
 
 - [x] El nombre del PDF y el puesto del tracker salen del **titular del CV**,

@@ -913,6 +913,31 @@ la oferta (“búsqueda de una persona con conocimientos en…”), no el puesto
 `.NET`, ruta de render/guardado y fila legacy) + 4 E2E con nombre exacto
 `Ana_Perez_Analista_de_datos_con_foco_en_IA_CV.pdf`.
 
+## 2026-11-15 — Carta de presentación opcional
+
+### D-045 — Elegir si se genera la carta
+
+- En la pantalla de nueva postulación hay un checkbox **“Incluir carta de
+  presentación”**, activado por defecto y recordado en `localStorage`
+  (`cv-tool:include-cover-letter`). Al desmarcarlo, el preview se pide con
+  `includeCoverLetter: false` y `tailor.preview` **no llama al modelo para la
+  carta**: se ahorra la mitad de la espera y de los tokens.
+- La carta es opcional en todo el camino: `PreviewApplicationResponse.coverLetter`,
+  `CreateApplicationRequest.coverLetter` y `RenderApplicationInput.coverLetter`
+  son opcionales; `renderApplicationPdfs` devuelve `letterFilename: null` y
+  solo escribe el CV. `letter_path` ya admitía `NULL`.
+- Si se desmarca después de haber generado una carta, la carta queda en
+  memoria pero se oculta y **no se guarda**; al volver a marcarla reaparece.
+  Si la vista previa se generó sin carta y después se marca, la UI avisa que
+  hay que volver a generar para incluirla.
+- La vista previa, la descarga, el copiado, el editor JSON de la carta y el
+  link “Carta” del tracker se ocultan cuando no hay carta. Descargar una carta
+  inexistente por API devuelve 400.
+- El asunto de la carta y el nombre del archivo siguen usando el puesto del CV.
+
+**Tests:** 191 unitarios (generación sin carta, guardado con `letterPath: null`,
+descarga de carta inexistente) + 5 E2E (flujo solo CV con checkbox y tracker).
+
 ## [VERIFICAR] de PROJECT.md §10.2
 
 | Punto                                          | Resultado                                                                                                                                                                  |

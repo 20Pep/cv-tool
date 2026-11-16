@@ -68,7 +68,7 @@ Notas:
 - Carga de documentos y extracción de texto.
 - Perfil maestro en JSON, generado por IA y **editable** por la persona.
 - Nueva postulación: pegar la oferta y todo el contexto en una sola caja; empresa y puesto se detectan del texto.
-- Generación de CV adaptado + carta, render a PDF, nombre de archivo automático.
+- Generación de CV adaptado y, opcionalmente, carta de presentación, render a PDF, nombre de archivo automático.
 - Keywords y match % calculados por código.
 - Tracker con estados e historial; exportar a Excel/CSV.
 - Pantalla de Ajustes con detección de OpenCode y botón "probar conexión".
@@ -425,6 +425,7 @@ Si el texto total supera la ventana de contexto del modelo, procesar por documen
 - Bullets concisos, con verbo de acción al inicio.
 
 ### 12.3 Reglas de la carta (`prompts/letter.system.md`)
+- La carta es **opcional**: la persona puede generar solo el CV. Si no la incluye, no se genera, no se muestra, no se guarda y el tracker no ofrece el archivo.
 - Si el perfil tiene un **esquema de carta** (`letterOutline`): respetar su estructura, tono y temas, sin copiarlo literal ni usarlo como fuente de hechos nuevos.
 - Si no hay esquema: generarla desde el perfil y la oferta, tono profesional y cercano, 3 a 4 párrafos cortos.
 - No afirmar nada sobre la empresa que no surja del texto de la oferta o de lo que la persona haya escrito.
@@ -451,7 +452,7 @@ Todas requieren la cookie de sesión.
 | GET/POST/DELETE | `/api/documents` | Gestionar archivos cargados |
 | POST | `/api/profile/generate` | Generar perfil desde documentos |
 | GET/PUT | `/api/profile` | Leer y guardar perfil maestro |
-| POST | `/api/applications/preview` | Generar CV + carta (sin guardar) |
+| POST | `/api/applications/preview` | Generar CV y, opcionalmente, carta (sin guardar) |
 | POST | `/api/applications/render` | Descargar PDF sin guardar la postulación |
 | POST | `/api/applications` | Confirmar, renderizar PDFs y guardar |
 | GET | `/api/applications` | Listar (filtros por estado y texto) |
@@ -509,7 +510,7 @@ Cada paso termina con algo ejecutable y verificable. No avances al siguiente sin
 ## 16. Criterios de aceptación del MVP
 
 - [x] Funciona 100% en local, sin ningún backend propio en la nube.
-- [x] Con OpenCode conectado, de una oferta pegada se obtiene CV + carta en PDF y una fila en el tracker. *(Verificado por partes: generación real, creación de postulación y tracker.)*
+- [x] Con OpenCode conectado, de una oferta pegada se obtiene CV + carta en PDF y una fila en el tracker. *(Verificado por partes: generación real, creación de postulación y tracker. La carta es opcional desde 2026-11-15.)*
 - [x] El CV no contiene skills, cifras ni logros ausentes del perfil. Los ajustes permitidos (redondeo ≤ +10%, un escalón de verbo y skills afines) van marcados y se confirman; los datos rojos se rechazan por código.
 - [x] El PDF es de una columna, con texto seleccionable y nombre `Nombre_Apellido_Puesto_CV.pdf` / `..._Carta.pdf`.
 - [x] El match % y las keywords faltantes se calculan sin IA y se muestran en la vista previa (match real y con afines).

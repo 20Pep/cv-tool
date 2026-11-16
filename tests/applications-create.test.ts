@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { extractText, getDocumentProxy } from 'unpdf';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -162,6 +162,37 @@ describe('creación de postulaciones', () => {
     expect(download.headers['content-disposition']).toContain(
       'Ana_Perez_Desarrollador_NET_Junior_CV.pdf',
     );
+  });
+
+  it('guarda solo el CV cuando no se envía carta', async () => {
+    test = await createTestContext();
+    await saveProfile();
+
+    const response = await test.context.app.inject({
+      method: 'POST',
+      url: '/api/applications',
+      headers: authHeaders(),
+      payload: {
+        jobText,
+        tailoredCv,
+      },
+    });
+
+    expect(response.statusCode).toBe(201);
+    const application = ApplicationResponse.parse(response.json()).application;
+    expect(application.letterPath).toBeNull();
+    expect(application.cvPath).toMatch(/\.pdf$/);
+
+    const files = await readdir(test.context.config.outputsDir);
+    expect(files).toHaveLength(1);
+    expect(files[0]).toBe(application.cvPath);
+
+    const letter = await test.context.app.inject({
+      method: 'GET',
+      url: `/api/applications/${application.id}/files/letter`,
+      headers: authHeaders(),
+    });
+    expect(letter.statusCode).toBe(404);
   });
 
   it('resuelve colisiones de nombres al guardar dos veces', async () => {

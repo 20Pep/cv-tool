@@ -93,9 +93,9 @@ como enviada automáticamente.
 
 - CV adaptado en PDF, una columna, sin tablas ni imágenes, con texto
   seleccionable.
-- Carta de presentación en PDF, a partir de tu perfil y de la oferta (o de tu
-  borrador).
-- Archivos con nombre `Nombre_Apellido_Puesto_Empresa.pdf` y
+- Carta de presentación **opcional** en PDF, a partir de tu perfil y de la
+  oferta (o de tu borrador). Si no la necesitás, se genera solo el CV.
+- Archivos con nombre `Nombre_Apellido_Puesto_CV.pdf` y
   `..._Carta.pdf`.
 - Keywords cubiertas y faltantes, y un **match %** calculado por código, no por
   la IA.

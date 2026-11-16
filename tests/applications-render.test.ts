@@ -147,6 +147,26 @@ describe('render de PDFs sin guardar', () => {
     expect(response.json().error).toContain('kind');
   });
 
+  it('rechaza descargar la carta si la postulación no tiene carta', async () => {
+    test = await createTestContext();
+    await test.context.app.inject({
+      method: 'PUT',
+      url: '/api/profile',
+      headers: authHeaders(),
+      payload: { profile },
+    });
+
+    const response = await test.context.app.inject({
+      method: 'POST',
+      url: '/api/applications/render',
+      headers: authHeaders(),
+      payload: { jobText, tailoredCv, kind: 'letter' },
+    });
+
+    expect(response.statusCode).toBe(400);
+    expect(response.json().error).toContain('carta');
+  });
+
   it('rechaza sin perfil guardado', async () => {
     test = await createTestContext();
     const response = await test.context.app.inject({

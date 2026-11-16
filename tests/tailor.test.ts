@@ -112,13 +112,45 @@ describe('TailorService', () => {
 
     expect(preview.tailoredCv.summary).toContain('Analista de datos');
     expect(preview.tailoredCv.headline).toBe('Analista de datos');
-    expect(preview.coverLetter.paragraphs).toHaveLength(2);
+    expect(preview.coverLetter?.paragraphs).toHaveLength(2);
     expect(preview.keywords.keywords.length).toBeGreaterThan(0);
     expect(preview.tailoredCv.keywordsUsed).toEqual(preview.keywords.matched);
     expect(preview.tailoredCv.keywordsMissing).toEqual(preview.keywords.missing);
     expect(preview.keywords.missing).toContain('python');
     expect(preview.keywords.matchPct).toBeGreaterThan(0);
     expect(preview.keywords.matchPct).toBeLessThan(100);
+  });
+
+  it('no genera la carta si se pide solo el CV', async () => {
+    let letterCalls = 0;
+    const provider: LLMProvider = {
+      id: 'fake',
+      name: 'Fake',
+      async isAvailable() {
+        return true;
+      },
+      async listModels() {
+        return [];
+      },
+      async generate(req) {
+        if (req.system.includes('adaptar CVs')) {
+          return cvResponse;
+        }
+
+        letterCalls += 1;
+        return letterResponse;
+      },
+    };
+    const service = createTailorService(async () => provider);
+    const preview = await service.preview({
+      profile,
+      offerText,
+      model: { provider: 'fake', model: 'fake' },
+      includeCoverLetter: false,
+    });
+
+    expect(preview.coverLetter).toBeUndefined();
+    expect(letterCalls).toBe(0);
   });
 
   it('acepta ajustes declarados y calcula el match con afines', async () => {

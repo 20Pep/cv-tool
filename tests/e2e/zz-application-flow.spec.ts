@@ -163,6 +163,53 @@ test('generación: cancelar conserva la oferta para reintentar', async ({ page }
   );
 });
 
+test('solo CV: la carta se puede omitir en la vista previa y en el tracker', async ({ page }) => {
+  await page.context().addCookies([
+    {
+      name: 'cvtool_session',
+      value: 'e2e-session',
+      domain: '127.0.0.1',
+      path: '/',
+    },
+  ]);
+
+  await page.goto('/');
+  const savedProfile = await page.request.put('/api/profile', { data: { profile } });
+  expect(savedProfile.ok()).toBe(true);
+
+  const preview = buildMockPreview();
+  await page.route('**/api/applications/preview', (route) => route.fulfill({ json: preview }));
+
+  await page.reload();
+  await page.getByPlaceholder(/Pegá acá el texto completo de la oferta/).fill(offer);
+
+  const checkbox = page.getByRole('checkbox', { name: /Incluir carta/ });
+  await expect(checkbox).toBeChecked();
+  await checkbox.uncheck();
+
+  await page.getByRole('button', { name: 'Generar vista previa' }).click();
+  await expect(page.getByRole('heading', { name: 'Vista previa del CV' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Vista previa de la carta' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Descargar la carta' })).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Confirmar ajuste' }).first().click();
+  await page.getByRole('button', { name: 'Guardar en el tracker' }).click();
+  await expect(page.getByText(/Postulación #\d+ guardada como borrador\./)).toBeVisible();
+  await expect(page.getByText('El PDF del CV está listo.')).toBeVisible();
+
+  await page.getByRole('link', { name: 'Ir al tracker' }).click();
+  const firstRow = page.locator('tbody tr').first();
+  await expect(firstRow.getByRole('link', { name: 'CV' })).toBeVisible();
+  await expect(firstRow.getByRole('link', { name: 'Carta' })).toHaveCount(0);
+
+  const response = await page.request.get('/api/applications');
+  expect(response.ok()).toBe(true);
+  const applications = (await response.json()) as {
+    applications: { letterPath: string | null }[];
+  };
+  expect(applications.applications[0]?.letterPath).toBeNull();
+});
+
 test('tracker: elimina una postulación con confirmación', async ({ page }) => {
   await page.context().addCookies([
     {

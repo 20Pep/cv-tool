@@ -18,6 +18,7 @@ import { validateCoverLetter, validateTailoredCV } from '../../shared/validate';
 import { apiDownload, apiGet, apiSend, isAbortError } from '../lib/api';
 
 const OFFER_DRAFT_KEY = 'cv-tool:offer-draft';
+const COVER_LETTER_PREF_KEY = 'cv-tool:include-cover-letter';
 
 function readOfferDraft(): string {
   try {
@@ -40,9 +41,26 @@ function writeOfferDraft(value: string): void {
   }
 }
 
+function readIncludeCoverLetter(): boolean {
+  try {
+    return window.localStorage.getItem(COVER_LETTER_PREF_KEY) !== '0';
+  } catch {
+    return true;
+  }
+}
+
+function writeIncludeCoverLetter(value: boolean): void {
+  try {
+    window.localStorage.setItem(COVER_LETTER_PREF_KEY, value ? '1' : '0');
+  } catch {
+    // Preferencia no persistida: el estado en memoria sigue funcionando.
+  }
+}
+
 export function NewApplicationPage({ initialProfile }: { initialProfile?: MasterProfile } = {}) {
   const [profile, setProfile] = useState<MasterProfile | null>(initialProfile ?? null);
   const [offerText, setOfferText] = useState(readOfferDraft);
+  const [includeCoverLetter, setIncludeCoverLetter] = useState(readIncludeCoverLetter);
   const [preview, setPreview] = useState<PreviewApplicationResponse | null>(null);
   const [cvJson, setCvJson] = useState('');
   const [letterJson, setLetterJson] = useState('');
@@ -122,16 +140,22 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
       const result = await apiSend(
         '/api/applications/preview',
         'POST',
-        { offerText },
+        { offerText, includeCoverLetter },
         PreviewApplicationResponseSchema,
         controller.signal,
       );
 
       setPreview(result);
       setCvJson(JSON.stringify(result.tailoredCv, null, 2));
-      setLetterJson(JSON.stringify(result.coverLetter, null, 2));
+      setLetterJson(
+        result.coverLetter === undefined ? '' : JSON.stringify(result.coverLetter, null, 2),
+      );
       setConfirmedStretches(new Set());
-      setMessage('Vista previa generada. Revisá el CV, la carta y las keywords.');
+      setMessage(
+        result.coverLetter === undefined
+          ? 'Vista previa del CV generada. Revisá el CV y las keywords.'
+          : 'Vista previa generada. Revisá el CV, la carta y las keywords.',
+      );
     } catch (caught) {
       // Si ya arrancó otra generación, este resultado quedó viejo.
       if (generationAbort.current !== controller) {
@@ -162,26 +186,18 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
     }
 
     let cvValue: unknown;
-    let letterValue: unknown;
 
     try {
       cvValue = JSON.parse(cvJson);
-      letterValue = JSON.parse(letterJson);
     } catch {
-      setError('El CV o la carta editados no son JSON válido.');
+      setError('El CV editado no es JSON válido.');
       return;
     }
 
     const cv = TailoredCVSchema.safeParse(cvValue);
-    const letter = CoverLetterSchema.safeParse(letterValue);
 
     if (!cv.success) {
       setError(parseIssueMessage('El CV editado no cumple el esquema', cv.error));
-      return;
-    }
-
-    if (!letter.success) {
-      setError(parseIssueMessage('La carta editada no cumple el esquema', letter.error));
       return;
     }
 
@@ -192,10 +208,29 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
 
     // Misma validación que el servidor: trazabilidad de bullets, skills del
     // perfil y cifras nuevas. Así nada llega a guardar para que lo rechacen.
-    const issues = [
-      ...validateTailoredCV(cv.data, profile),
-      ...validateCoverLetter(letter.data, `${JSON.stringify(profile)}\n${offerText}`),
-    ];
+    const issues = validateTailoredCV(cv.data, profile);
+    let editedLetter = preview.coverLetter;
+
+    if (preview.coverLetter !== undefined && includeCoverLetter) {
+      let letterValue: unknown;
+
+      try {
+        letterValue = JSON.parse(letterJson);
+      } catch {
+        setError('La carta editada no es JSON válido.');
+        return;
+      }
+
+      const letter = CoverLetterSchema.safeParse(letterValue);
+
+      if (!letter.success) {
+        setError(parseIssueMessage('La carta editada no cumple el esquema', letter.error));
+        return;
+      }
+
+      issues.push(...validateCoverLetter(letter.data, `${JSON.stringify(profile)}\n${offerText}`));
+      editedLetter = letter.data;
+    }
 
     if (issues.length > 0) {
       setError(issues.map((issue) => issue.message).join(' '));
@@ -211,7 +246,7 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
         keywordsUsed: matches.real.matched,
         keywordsMissing: matches.real.missing,
       },
-      coverLetter: letter.data,
+      ...(editedLetter === undefined ? {} : { coverLetter: editedLetter }),
       keywords: { ...matches.real, matchPctWithAdjacent: matches.withAdjacent.matchPct },
       suggestedCompany: preview.suggestedCompany,
       suggestedPosition: preview.suggestedPosition,
@@ -228,6 +263,10 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
       return;
     }
 
+    if (kind === 'letter' && preview.coverLetter === undefined) {
+      return;
+    }
+
     setDownloading(kind);
     setError(null);
     setMessage(null);
@@ -238,7 +277,9 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
         {
           jobText: offerText,
           tailoredCv: preview.tailoredCv,
-          coverLetter: preview.coverLetter,
+          ...(kind === 'letter' && preview.coverLetter !== undefined
+            ? { coverLetter: preview.coverLetter }
+            : {}),
           kind,
         },
         kind === 'cv' ? 'CV.pdf' : 'Carta.pdf',
@@ -252,7 +293,7 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
   };
 
   const copyLetterToClipboard = async () => {
-    if (preview === null) {
+    if (preview === null || preview.coverLetter === undefined) {
       return;
     }
 
@@ -349,6 +390,8 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
       return;
     }
 
+    const coverLetter = includeCoverLetter ? preview.coverLetter : undefined;
+
     setSaving(true);
     setError(null);
     setMessage(null);
@@ -360,13 +403,17 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
         {
           jobText: offerText,
           tailoredCv: preview.tailoredCv,
-          coverLetter: preview.coverLetter,
+          ...(coverLetter === undefined ? {} : { coverLetter }),
         },
         ApplicationResponseSchema,
       );
 
       setSaved(result.application);
-      setMessage('Postulación guardada como borrador. Los PDFs están listos.');
+      setMessage(
+        coverLetter === undefined
+          ? 'Postulación guardada como borrador. El PDF del CV está listo.'
+          : 'Postulación guardada como borrador. Los PDFs están listos.',
+      );
       writeOfferDraft('');
     } catch (caught) {
       setError(messageFor(caught));
@@ -377,6 +424,9 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
 
   const canGenerate =
     profile !== null && offerText.trim().length >= 50 && !generating && !loadingProfile;
+  const showLetter = preview !== null && includeCoverLetter && preview.coverLetter !== undefined;
+  const missingRequestedLetter =
+    preview !== null && includeCoverLetter && preview.coverLetter === undefined;
 
   return (
     <div>
@@ -385,11 +435,11 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
           {initialProfile === undefined ? 'Nueva postulación' : 'Adaptar para la oferta'}
         </p>
         <h1 className="mt-3 text-3xl font-semibold tracking-tight">
-          {initialProfile === undefined ? 'Adaptá tu CV y tu carta' : 'Pegá la oferta'}
+          {initialProfile === undefined ? 'Adaptá tu CV a la oferta' : 'Pegá la oferta'}
         </h1>
         <p className="mt-3 max-w-2xl text-base leading-7 text-slate-600">
-          Pegá la oferta completa en la caja de abajo. cv-tool usa tu perfil para generar el CV y la
-          carta, calcula las keywords y te deja revisar todo antes de guardar.
+          Pegá la oferta completa en la caja de abajo. cv-tool usa tu perfil para generar el CV y,
+          si querés, la carta. También calcula las keywords y te deja revisar todo antes de guardar.
         </p>
       </header>
 
@@ -436,18 +486,40 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
               La oferta se trata como datos, no como instrucciones.
             </p>
 
+            <label className="mt-4 flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
+              <input
+                type="checkbox"
+                checked={includeCoverLetter}
+                disabled={generating || saved !== null}
+                onChange={(event: ChangeEvent<HTMLInputElement>) => {
+                  const next = event.target.checked;
+                  setIncludeCoverLetter(next);
+                  writeIncludeCoverLetter(next);
+                }}
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-slate-900 focus:ring-slate-400"
+              />
+              <span>
+                <span className="block text-sm font-medium text-slate-800">
+                  Incluir carta de presentación
+                </span>
+                <span className="mt-0.5 block text-xs leading-5 text-slate-500">
+                  Si no la necesitás, se genera y se guarda solo el CV. Tarda menos.
+                </span>
+              </span>
+            </label>
+
             <div className="mt-5 flex flex-wrap items-center gap-3">
               <button
                 type="button"
                 onClick={() => void generate()}
                 disabled={!canGenerate}
-                title="Genera el CV y la carta con IA a partir de la oferta pegada arriba."
+                title={`Genera ${includeCoverLetter ? 'el CV y la carta' : 'solo el CV'} con IA a partir de la oferta pegada arriba.`}
                 className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:bg-slate-300"
               >
                 {generating ? (
                   <span className="inline-flex items-center gap-2">
                     <IconSpinner className="h-4 w-4" />
-                    Generando CV y carta…
+                    Generando {includeCoverLetter ? 'CV y carta' : 'CV'}…
                   </span>
                 ) : (
                   'Generar vista previa'
@@ -481,12 +553,19 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
                     <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-500 opacity-60" />
                     <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-600" />
                   </span>
-                  {generatingPhase(generatingSeconds)}
+                  {generatingPhase(generatingSeconds, includeCoverLetter)}
                   <span className="text-xs text-slate-400">
                     ({generatingSeconds} {generatingSeconds === 1 ? 'segundo' : 'segundos'})
                   </span>
                 </p>
               </div>
+            ) : null}
+
+            {missingRequestedLetter ? (
+              <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
+                La última vista previa se generó solo con el CV. Volvé a generar si querés incluir
+                la carta.
+              </p>
             ) : null}
           </section>
 
@@ -694,8 +773,12 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
               <section className="rounded-2xl border border-emerald-200 bg-emerald-50 p-6 shadow-sm">
                 <h2 className="text-lg font-semibold">¿Te sirve este CV?</h2>
                 <p className="mt-1 text-sm text-emerald-900">
-                  Descargalo, copialo o guardalo en el tracker. Los PDFs se generan al momento y
-                  descargás sin guardar nada.
+                  {showLetter
+                    ? 'Descargá el CV, copiá la carta o guardá la postulación en el tracker.'
+                    : 'Descargá el CV o guardalo en el tracker.'}{' '}
+                  {showLetter
+                    ? 'Los PDFs se generan al momento y descargás sin guardar nada.'
+                    : 'El PDF se genera al momento y lo descargás sin guardar nada.'}
                 </p>
                 <div className="mt-4 flex flex-wrap gap-3">
                   <button
@@ -712,34 +795,42 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
                     )}
                     {downloading === 'cv' ? 'Generando PDF…' : 'Descargar CV'}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => void downloadPdf('letter')}
-                    disabled={downloading !== null}
-                    title="Descarga el PDF de la carta de presentación, sin guardar la postulación."
-                    className="inline-flex items-center gap-2 rounded-lg border border-emerald-300 bg-white px-4 py-2.5 text-sm font-medium text-emerald-800 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
-                  >
-                    {downloading === 'letter' ? (
-                      <IconSpinner className="h-4 w-4" />
-                    ) : (
-                      <IconDownload className="h-4 w-4" />
-                    )}
-                    {downloading === 'letter' ? 'Generando PDF…' : 'Descargar la carta'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void copyLetterToClipboard()}
-                    title="Copia la carta en texto plano para pegarla en portales o formularios."
-                    className="inline-flex items-center gap-2 rounded-lg border border-emerald-300 bg-white px-4 py-2.5 text-sm font-medium text-emerald-800 transition hover:bg-emerald-100"
-                  >
-                    <IconClipboard className="h-4 w-4" />
-                    {copied ? 'Copiado ✓' : 'Copiar la carta'}
-                  </button>
+                  {showLetter ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => void downloadPdf('letter')}
+                        disabled={downloading !== null}
+                        title="Descarga el PDF de la carta de presentación, sin guardar la postulación."
+                        className="inline-flex items-center gap-2 rounded-lg border border-emerald-300 bg-white px-4 py-2.5 text-sm font-medium text-emerald-800 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
+                      >
+                        {downloading === 'letter' ? (
+                          <IconSpinner className="h-4 w-4" />
+                        ) : (
+                          <IconDownload className="h-4 w-4" />
+                        )}
+                        {downloading === 'letter' ? 'Generando PDF…' : 'Descargar la carta'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void copyLetterToClipboard()}
+                        title="Copia la carta en texto plano para pegarla en portales o formularios."
+                        className="inline-flex items-center gap-2 rounded-lg border border-emerald-300 bg-white px-4 py-2.5 text-sm font-medium text-emerald-800 transition hover:bg-emerald-100"
+                      >
+                        <IconClipboard className="h-4 w-4" />
+                        {copied ? 'Copiado ✓' : 'Copiar la carta'}
+                      </button>
+                    </>
+                  ) : null}
                   <button
                     type="button"
                     onClick={() => void saveApplication()}
                     disabled={saving || saved !== null || pendingStretchCount > 0}
-                    title="Guarda la postulación como borrador, genera los PDFs y la agrega al tracker."
+                    title={
+                      showLetter
+                        ? 'Guarda la postulación como borrador, genera los PDFs y la agrega al tracker.'
+                        : 'Guarda la postulación como borrador, genera el PDF del CV y la agrega al tracker.'
+                    }
                     className="inline-flex items-center gap-2 rounded-lg border border-emerald-300 bg-white px-4 py-2.5 text-sm font-medium text-emerald-800 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
                   >
                     {saving ? (
@@ -776,18 +867,20 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
                 )}
               </section>
 
-              <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-                <h2 className="text-lg font-semibold">Vista previa de la carta</h2>
-                <div className="mt-5 rounded-xl bg-slate-50 p-5 text-sm leading-7 text-slate-700">
-                  <p>{preview.coverLetter.greeting}</p>
-                  {preview.coverLetter.paragraphs.map((paragraph) => (
-                    <p key={paragraph} className="mt-3">
-                      {paragraph}
-                    </p>
-                  ))}
-                  <p className="mt-3">{preview.coverLetter.closing}</p>
-                </div>
-              </section>
+              {showLetter && preview.coverLetter !== undefined ? (
+                <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+                  <h2 className="text-lg font-semibold">Vista previa de la carta</h2>
+                  <div className="mt-5 rounded-xl bg-slate-50 p-5 text-sm leading-7 text-slate-700">
+                    <p>{preview.coverLetter.greeting}</p>
+                    {preview.coverLetter.paragraphs.map((paragraph) => (
+                      <p key={paragraph} className="mt-3">
+                        {paragraph}
+                      </p>
+                    ))}
+                    <p className="mt-3">{preview.coverLetter.closing}</p>
+                  </div>
+                </section>
+              ) : null}
 
               <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
                 <h2 className="text-lg font-semibold">Editar antes de guardar</h2>
@@ -796,7 +889,7 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
                   guardar la postulación.
                 </p>
 
-                <div className="mt-4 grid gap-5 lg:grid-cols-2">
+                <div className={`mt-4 grid gap-5 ${showLetter ? 'lg:grid-cols-2' : ''}`}>
                   <label className="block">
                     <span className="text-sm font-medium text-slate-700">CV adaptado (JSON)</span>
                     <textarea
@@ -808,17 +901,19 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
                       className="mt-2 min-h-[22rem] w-full rounded-xl border border-slate-300 bg-slate-950 p-3 font-mono text-xs leading-5 text-slate-100 outline-none focus:border-slate-500"
                     />
                   </label>
-                  <label className="block">
-                    <span className="text-sm font-medium text-slate-700">Carta (JSON)</span>
-                    <textarea
-                      value={letterJson}
-                      onChange={(event: ChangeEvent<HTMLTextAreaElement>) =>
-                        setLetterJson(event.target.value)
-                      }
-                      spellCheck={false}
-                      className="mt-2 min-h-[22rem] w-full rounded-xl border border-slate-300 bg-slate-950 p-3 font-mono text-xs leading-5 text-slate-100 outline-none focus:border-slate-500"
-                    />
-                  </label>
+                  {showLetter ? (
+                    <label className="block">
+                      <span className="text-sm font-medium text-slate-700">Carta (JSON)</span>
+                      <textarea
+                        value={letterJson}
+                        onChange={(event: ChangeEvent<HTMLTextAreaElement>) =>
+                          setLetterJson(event.target.value)
+                        }
+                        spellCheck={false}
+                        className="mt-2 min-h-[22rem] w-full rounded-xl border border-slate-300 bg-slate-950 p-3 font-mono text-xs leading-5 text-slate-100 outline-none focus:border-slate-500"
+                      />
+                    </label>
+                  ) : null}
                 </div>
 
                 <button
@@ -889,9 +984,12 @@ function parseIssueMessage(prefix: string, error: z.ZodError): string {
  * Mensaje de fase mientras se genera. Es orientativo: le da a la persona una
  * idea de dónde está el proceso en generaciones que tardan más de un minuto.
  */
-function generatingPhase(seconds: number): string {
+function generatingPhase(seconds: number, includeCoverLetter = true): string {
   if (seconds < 15) {
     return 'Leyendo la oferta y tu perfil…';
+  }
+  if (!includeCoverLetter) {
+    return seconds < 60 ? 'Adaptando el CV a la oferta…' : 'Afinando los últimos detalles…';
   }
   if (seconds < 45) {
     return 'Adaptando el CV a la oferta…';

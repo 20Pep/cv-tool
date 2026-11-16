@@ -22,7 +22,7 @@ export interface CreateApplicationInput {
   matchPct: number;
   missingKeywords: string[];
   cvPath: string;
-  letterPath: string;
+  letterPath: string | null;
   tailoredJson: string;
 }
 

@@ -37,6 +37,8 @@ export interface TailorInput {
   targetPosition?: string;
   /** `strict` = sin ajustes ni afines; `enhanced` = niveles verde/amarillo. */
   fidelity?: Fidelity;
+  /** Si es false, se omite la generación de la carta. */
+  includeCoverLetter?: boolean;
 }
 
 export interface TailorService {
@@ -61,7 +63,10 @@ export function createTailorService(factory: ProviderFactory = createProvider): 
         fidelity,
         ...(targetPosition.length > 0 ? { targetPosition } : {}),
       });
-      const coverLetter = await generateLetterWithRetry(provider, letterPrompt, input);
+      const coverLetter =
+        input.includeCoverLetter === false
+          ? undefined
+          : await generateLetterWithRetry(provider, letterPrompt, input);
 
       const offerKeywords = extractKeywords(input.offerText, { limit: KEYWORD_LIMIT });
       const cvText = buildCvTextForMatch(input.profile, tailoredCv);
@@ -76,7 +81,7 @@ export function createTailorService(factory: ProviderFactory = createProvider): 
           keywordsUsed: keywords.matched,
           keywordsMissing: keywords.missing,
         },
-        coverLetter,
+        ...(coverLetter === undefined ? {} : { coverLetter }),
         keywords: { ...keywords, matchPctWithAdjacent },
         ...meta,
       };

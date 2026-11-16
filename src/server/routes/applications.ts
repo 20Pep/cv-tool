@@ -97,6 +97,7 @@ export function registerApplicationRoutes(
           ...(settings.variant === undefined ? {} : { variant: settings.variant }),
         },
         fidelity: settings.fidelity ?? 'enhanced',
+        includeCoverLetter: parsed.data.includeCoverLetter ?? true,
       });
     } catch (error) {
       if (error instanceof TailorError) {
@@ -135,10 +136,13 @@ export function registerApplicationRoutes(
     const cvIssues = validateTailoredCV(parsed.data.tailoredCv, stored.profile, {
       fidelity: getLlmSettings(db).fidelity ?? 'enhanced',
     });
-    const letterIssues = validateCoverLetter(
-      parsed.data.coverLetter,
-      `${JSON.stringify(stored.profile)}\n${parsed.data.jobText}`,
-    );
+    const letterIssues =
+      parsed.data.coverLetter === undefined
+        ? []
+        : validateCoverLetter(
+            parsed.data.coverLetter,
+            `${JSON.stringify(stored.profile)}\n${parsed.data.jobText}`,
+          );
 
     if (cvIssues.length > 0 || letterIssues.length > 0) {
       return reply.code(400).send({
@@ -167,7 +171,7 @@ export function registerApplicationRoutes(
     const rendered = await renderApplicationPdfs({
       profile: stored.profile,
       tailoredCv,
-      coverLetter: parsed.data.coverLetter,
+      ...(parsed.data.coverLetter === undefined ? {} : { coverLetter: parsed.data.coverLetter }),
       company,
       position,
       jobText: parsed.data.jobText,
@@ -186,7 +190,9 @@ export function registerApplicationRoutes(
         letterPath: rendered.letterFilename,
         tailoredJson: JSON.stringify({
           tailoredCv,
-          coverLetter: parsed.data.coverLetter,
+          ...(parsed.data.coverLetter === undefined
+            ? {}
+            : { coverLetter: parsed.data.coverLetter }),
           keywords: match,
         }),
       });
@@ -195,7 +201,9 @@ export function registerApplicationRoutes(
     } catch (error) {
       await Promise.all([
         rm(path.join(config.outputsDir, rendered.cvFilename), { force: true }),
-        rm(path.join(config.outputsDir, rendered.letterFilename), { force: true }),
+        rendered.letterFilename === null
+          ? undefined
+          : rm(path.join(config.outputsDir, rendered.letterFilename), { force: true }),
       ]);
       throw error;
     }
@@ -223,13 +231,24 @@ export function registerApplicationRoutes(
       });
     }
 
+    const coverLetter = parsed.data.coverLetter;
+
+    if (parsed.data.kind === 'letter' && coverLetter === undefined) {
+      return reply.code(400).send({
+        error: 'No hay carta para descargar. Generá la carta antes de descargarla.',
+      });
+    }
+
     const cvIssues = validateTailoredCV(parsed.data.tailoredCv, stored.profile, {
       fidelity: getLlmSettings(db).fidelity ?? 'enhanced',
     });
-    const letterIssues = validateCoverLetter(
-      parsed.data.coverLetter,
-      `${JSON.stringify(stored.profile)}\n${parsed.data.jobText}`,
-    );
+    const letterIssues =
+      coverLetter === undefined
+        ? []
+        : validateCoverLetter(
+            coverLetter,
+            `${JSON.stringify(stored.profile)}\n${parsed.data.jobText}`,
+          );
 
     if (cvIssues.length > 0 || letterIssues.length > 0) {
       return reply.code(400).send({
@@ -249,16 +268,19 @@ export function registerApplicationRoutes(
     const fullName = stored.profile.basics.fullName;
 
     try {
-      const buffer =
-        parsed.data.kind === 'cv'
-          ? await renderCvPdf(stored.profile, parsed.data.tailoredCv, language)
-          : await renderLetterPdf(
-              stored.profile,
-              parsed.data.coverLetter,
-              language,
-              company,
-              position,
-            );
+      let buffer: Buffer;
+
+      if (parsed.data.kind === 'cv') {
+        buffer = await renderCvPdf(stored.profile, parsed.data.tailoredCv, language);
+      } else {
+        buffer = await renderLetterPdf(
+          stored.profile,
+          coverLetter as NonNullable<typeof coverLetter>,
+          language,
+          company,
+          position,
+        );
+      }
 
       return reply
         .type('application/pdf')

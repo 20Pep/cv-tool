@@ -11,7 +11,7 @@ import { LetterDocument } from './LetterDocument.js';
 export interface RenderApplicationInput {
   profile: MasterProfile;
   tailoredCv: TailoredCV;
-  coverLetter: CoverLetter;
+  coverLetter?: CoverLetter;
   company: string;
   position: string;
   jobText: string;
@@ -20,7 +20,7 @@ export interface RenderApplicationInput {
 
 export interface RenderedApplication {
   cvFilename: string;
-  letterFilename: string;
+  letterFilename: string | null;
   language: Language;
 }
 
@@ -53,25 +53,36 @@ export async function renderApplicationPdfs(
     input.outputsDir,
     buildPdfFilename({ fullName, position: input.position }, 'cv'),
   );
-  const letterFilename = uniqueFilename(
-    input.outputsDir,
-    buildPdfFilename({ fullName, position: input.position }, 'letter'),
-  );
+  const letterFilename =
+    input.coverLetter === undefined
+      ? null
+      : uniqueFilename(
+          input.outputsDir,
+          buildPdfFilename({ fullName, position: input.position }, 'letter'),
+        );
 
   const [cvBuffer, letterBuffer] = await Promise.all([
     renderCvPdf(input.profile, input.tailoredCv, language),
-    renderLetterPdf(input.profile, input.coverLetter, language, input.company, input.position),
+    input.coverLetter === undefined
+      ? Promise.resolve(null)
+      : renderLetterPdf(input.profile, input.coverLetter, language, input.company, input.position),
   ]);
 
   await mkdir(input.outputsDir, { recursive: true });
   const cvFile = path.join(input.outputsDir, cvFilename);
-  const letterFile = path.join(input.outputsDir, letterFilename);
+  const letterFile = letterFilename === null ? null : path.join(input.outputsDir, letterFilename);
 
   try {
     await writeFile(cvFile, cvBuffer);
-    await writeFile(letterFile, letterBuffer);
+
+    if (letterBuffer !== null && letterFile !== null) {
+      await writeFile(letterFile, letterBuffer);
+    }
   } catch (error) {
-    await Promise.all([rm(cvFile, { force: true }), rm(letterFile, { force: true })]);
+    await Promise.all([
+      rm(cvFile, { force: true }),
+      letterFile === null ? undefined : rm(letterFile, { force: true }),
+    ]);
     throw error;
   }
 
