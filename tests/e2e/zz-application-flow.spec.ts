@@ -73,11 +73,15 @@ test('flujo de postulación: previsualizar, editar, validar y descargar', async 
   // ninguna postulación en el tracker por esta acción.
   const earlyDownload = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Descargar CV', exact: true }).click();
-  expect((await earlyDownload).suggestedFilename()).toMatch(/^Ana_Perez_.*\.pdf$/);
+  expect((await earlyDownload).suggestedFilename()).toBe(
+    'Ana_Perez_Analista_de_datos_con_foco_en_IA_CV.pdf',
+  );
 
   const earlyLetterDownload = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Descargar la carta', exact: true }).click();
-  expect((await earlyLetterDownload).suggestedFilename()).toMatch(/^Ana_Perez_.*_Carta\.pdf$/);
+  expect((await earlyLetterDownload).suggestedFilename()).toBe(
+    'Ana_Perez_Analista_de_datos_con_foco_en_IA_Carta.pdf',
+  );
 
   // Copia la carta al portapapeles y verifica el contenido.
   await page.getByRole('button', { name: 'Copiar la carta' }).click();
@@ -96,6 +100,7 @@ test('flujo de postulación: previsualizar, editar, validar y descargar', async 
   await page.getByRole('link', { name: 'Ir al tracker' }).click();
   await expect(page.getByRole('heading', { name: 'Tracker', level: 1 })).toBeVisible();
   await expect(page.getByText(/1 postulación en la lista/)).toBeVisible();
+  await expect(page.getByText('Analista de datos con foco en IA')).toBeVisible();
 
   // El export respeta los filtros activos (en este caso, 1 postulación).
   const exportDownload = page.waitForEvent('download');

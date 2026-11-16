@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { buildCvTextForMatch } from '../../shared/cvText.js';
 import { extractKeywords, matchKeywords } from '../../shared/keywords.js';
+import { cleanPosition, isGenericPosition } from '../../shared/position.js';
 import {
   type CoverLetter,
   CoverLetter as CoverLetterSchema,
@@ -108,10 +109,14 @@ export function detectOfferMeta(offerText: string): {
     );
   const positionFromText = extractPositionFromSentence(offerText);
   const companyFromText = extractCompanyFromSentence(offerText);
+  const suggestedPosition =
+    [positionMatch?.[1], positionFromText, firstLine]
+      .map((candidate) => cleanPosition(candidate ?? ''))
+      .find((candidate) => candidate.length > 0 && !isGenericPosition(candidate)) ?? '';
 
   return {
     suggestedCompany: cleanMetaValue(companyMatch?.[1] ?? companyFromText),
-    suggestedPosition: cleanMetaValue(positionMatch?.[1] ?? positionFromText ?? firstLine),
+    suggestedPosition,
   };
 }
 
@@ -142,7 +147,7 @@ function extractPositionFromSentence(offerText: string): string | undefined {
         .replace(/[\s,;:.]+$/, '')
         .trim();
 
-      if (candidate.length >= 3 && candidate.length <= 60) {
+      if (candidate.length >= 3 && candidate.length <= 60 && !isGenericPosition(candidate)) {
         return candidate;
       }
     }

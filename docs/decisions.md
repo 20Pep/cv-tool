@@ -881,6 +881,38 @@ estirable, verbo no respaldado, herramienta por empleo, `basedOn` inexistente,
 par no afín, modo estricto, fidelidad persistida, meta en inglés, preview con
 ajustes, match con afines y sección de afines en el PDF) + 4 E2E.
 
+## 2026-11-15 — El puesto del archivo sale del CV
+
+### D-044 — Nombre de archivo y tracker con el titular del CV
+
+**Síntoma:** el CV mostraba `Desarrollador .NET Junior`, pero el archivo salía
+como `Pedro_Espejo_Pariani_persona_con_conocimientos_en_CV.pdf` y el tracker
+guardaba `persona con conocimientos en C# y`. La causa era que el nombre usaba
+`detectOfferMeta`, cuya heurística de frases capturaba un fragmento genérico de
+la oferta (“búsqueda de una persona con conocimientos en…”), no el puesto.
+
+**Arreglo:**
+
+- `resolvePosition` (en `src/shared/position.ts`) elige el puesto en este
+  orden: valor explícito → `tailoredCv.headline` → detección de la oferta → ''.
+  El titular es exactamente lo que la persona ve en el CV.
+- `detectOfferMeta` ahora descarta frases genéricas (“persona”, “candidato/a”,
+  “con conocimientos/experiencia”, “person with experience”), títulos de
+  sección (“Requisitos”, “Sobre nosotros”, “Benefits”) y candidatos que
+  terminan en conector (“… C# y”). Prueba el siguiente candidato en vez de
+  quedarse con el primero.
+- `buildPdfFilename` omite un puesto genérico antes que escribir una frase
+  falsa. El puesto se conserva hasta 40 caracteres.
+- Las filas viejas no se reescriben: al leerlas, `position` se deriva del
+  `headline` guardado en `tailored_json`. La descarga reconstruye el nombre
+  visible (`Content-Disposition`) aunque el archivo en disco conserve el nombre
+  viejo.
+- Aplica a guardar, descargar sin guardar, tracker, Excel y asunto de la carta.
+
+**Tests:** 188 unitarios (posición genérica, prioridad del titular, nombre con
+`.NET`, ruta de render/guardado y fila legacy) + 4 E2E con nombre exacto
+`Ana_Perez_Analista_de_datos_con_foco_en_IA_CV.pdf`.
+
 ## [VERIFICAR] de PROJECT.md §10.2
 
 | Punto                                          | Resultado                                                                                                                                                                  |

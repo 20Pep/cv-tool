@@ -1,5 +1,20 @@
 # Progreso
 
+## Nombres de archivo y puesto del tracker (2026-11-15)
+
+- [x] El nombre del PDF y el puesto del tracker salen del **titular del CV**,
+      no de la heurística de la oferta. Fallback: detección endurecida.
+- [x] `detectOfferMeta` descarta frases genéricas ("persona con conocimientos
+      en…"), títulos de sección y candidatos cortados ("… C# y").
+- [x] `buildPdfFilename` omite un puesto genérico y conserva hasta 40
+      caracteres del titular.
+- [x] Filas viejas: el puesto se deriva del `headline` guardado y la descarga
+      reconstruye el nombre correcto, sin reescribir la base.
+- [x] 188 tests + 4 E2E pasan. Nombre verificado:
+      `Ana_Perez_Analista_de_datos_con_foco_en_IA_CV.pdf`.
+- [ ] Los archivos ya generados conservan su nombre viejo **en disco**; las
+      descargas ya salen bien. Si querés, un backfill puede renombrarlos.
+
 ## “Mejorar sí, falsificar no” y ofertas en inglés (2026-11-13)
 
 - [x] Principio #1 y §8/§12 de `PROJECT.md` actualizados; D-043 reemplaza

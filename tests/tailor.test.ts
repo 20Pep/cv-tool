@@ -89,6 +89,16 @@ describe('detectOfferMeta', () => {
         .suggestedPosition,
     ).toBe('Data Analyst');
   });
+
+  it('no confunde una frase genérica con el puesto', () => {
+    const genericOffer =
+      'Búsqueda de una persona con conocimientos en C# y .NET para el área de sistemas.';
+
+    expect(detectOfferMeta(genericOffer).suggestedPosition).toBe('');
+    expect(
+      detectOfferMeta(`# Desarrollador .NET Junior\n\n${genericOffer}`).suggestedPosition,
+    ).toBe('Desarrollador .NET Junior');
+  });
 });
 
 describe('TailorService', () => {

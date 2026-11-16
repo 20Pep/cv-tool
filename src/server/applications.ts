@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isGenericPosition, resolvePosition } from '../shared/position.js';
 import {
   type ApplicationInfo,
   ApplicationStatus,
@@ -291,7 +292,7 @@ function toStoredApplication(row: RawApplicationRow): StoredApplication {
   return {
     id: row.id,
     company: row.company,
-    position: row.position,
+    position: resolveStoredPosition(row.position, row.tailoredJson),
     url: row.url,
     status: ApplicationStatus.parse(row.status),
     sentAt: row.sentAt,
@@ -305,4 +306,40 @@ function toStoredApplication(row: RawApplicationRow): StoredApplication {
     jobText: row.jobText,
     tailoredJson: row.tailoredJson ?? '',
   };
+}
+
+/**
+ * Las filas viejas guardaron un puesto detectado por heurística que puede ser
+ * una frase genérica ("persona con conocimientos en…"). Para mostrarlas y
+ * descargarlas usamos el titular del CV que ya está guardado, sin reescribir
+ * la base ni renombrar archivos.
+ */
+function resolveStoredPosition(position: string, tailoredJson: string | null): string {
+  if (!isGenericPosition(position)) {
+    return position;
+  }
+
+  const headline = readHeadline(tailoredJson);
+
+  if (headline === undefined) {
+    return position;
+  }
+
+  return resolvePosition({ headline }) || position;
+}
+
+function readHeadline(tailoredJson: string | null): string | undefined {
+  if (tailoredJson === null || tailoredJson.length === 0) {
+    return undefined;
+  }
+
+  try {
+    const parsed = JSON.parse(tailoredJson) as {
+      tailoredCv?: { headline?: unknown };
+    };
+
+    return typeof parsed.tailoredCv?.headline === 'string' ? parsed.tailoredCv.headline : undefined;
+  } catch {
+    return undefined;
+  }
 }

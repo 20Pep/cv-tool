@@ -58,6 +58,31 @@ describe('filename', () => {
     expect(buildPdfFilename(input, 'letter')).toBe('Ana_Perez_Analista_de_Datos_Carta.pdf');
   });
 
+  it('omite un puesto genérico en vez de arrastrar una frase de la oferta', () => {
+    expect(
+      buildPdfFilename(
+        { fullName: 'Pedro Espejo Pariani', position: 'persona con conocimientos en C# y' },
+        'cv',
+      ),
+    ).toBe('Pedro_Espejo_Pariani_CV.pdf');
+  });
+
+  it('conserva el titular completo del CV', () => {
+    expect(
+      buildPdfFilename(
+        { fullName: 'Pedro Espejo Pariani', position: 'Desarrollador .NET Junior' },
+        'cv',
+      ),
+    ).toBe('Pedro_Espejo_Pariani_Desarrollador_NET_Junior_CV.pdf');
+
+    expect(
+      buildPdfFilename(
+        { fullName: 'Ana Pérez', position: 'Analista de Datos con orientación a IA' },
+        'cv',
+      ),
+    ).toBe('Ana_Perez_Analista_de_Datos_con_orientacion_a_IA_CV.pdf');
+  });
+
   it('evita nombres reservados de Windows', () => {
     expect(buildPdfFilename({ fullName: 'CON', position: '' }, 'cv')).toBe('CV_CON_CV.pdf');
   });

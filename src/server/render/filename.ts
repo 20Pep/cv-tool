@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
+import { isGenericPosition } from '../../shared/position.js';
 
 export type PdfKind = 'cv' | 'letter';
 
@@ -52,9 +53,12 @@ export function buildPdfFilename(input: FilenameInput, kind: PdfKind): string {
   // Nombre completo: no se pierden apellidos compuestos ("Pedro Espejo Pariani"
   // debe quedar Pedro_Espejo_Pariani, no Pedro_Pariani).
   const name = sanitizeFilenamePart(input.fullName, 60);
-  const pieces = [name, input.position]
-    .map((part) => sanitizeFilenamePart(part))
-    .filter((part) => part.length > 0);
+  // Un puesto genérico ("persona con conocimientos en…") es peor que no poner
+  // nada: el archivo queda honesto y no arrastra una frase de la oferta.
+  const position = isGenericPosition(input.position)
+    ? ''
+    : sanitizeFilenamePart(input.position, 40);
+  const pieces = [name, position].filter((part) => part.length > 0);
 
   let base = pieces.join('_');
 

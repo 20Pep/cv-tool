@@ -129,7 +129,39 @@ describe('creación de postulaciones', () => {
     expect(response.statusCode).toBe(201);
     const application = ApplicationResponse.parse(response.json()).application;
     expect(application.company).toBe('Andes Market');
-    expect(application.position).toBe('Analista de Datos');
+    // El puesto sale del titular del CV, que es lo que la persona ve.
+    expect(application.position).toBe('Analista de datos');
+  });
+
+  it('usa el titular del CV cuando la oferta trae una frase genérica', async () => {
+    test = await createTestContext();
+    await saveProfile();
+
+    const response = await test.context.app.inject({
+      method: 'POST',
+      url: '/api/applications',
+      headers: authHeaders(),
+      payload: {
+        jobText: 'Búsqueda de una persona con conocimientos en C# y .NET para el área de sistemas.',
+        tailoredCv: { ...tailoredCv, headline: 'Desarrollador .NET Junior' },
+        coverLetter,
+      },
+    });
+
+    expect(response.statusCode).toBe(201);
+    const application = ApplicationResponse.parse(response.json()).application;
+    expect(application.position).toBe('Desarrollador .NET Junior');
+    expect(application.cvPath).toBe('Ana_Perez_Desarrollador_NET_Junior_CV.pdf');
+
+    // El tracker y la descarga usan el puesto correcto, no la frase genérica.
+    const download = await test.context.app.inject({
+      method: 'GET',
+      url: `/api/applications/${application.id}/files/cv`,
+      headers: authHeaders(),
+    });
+    expect(download.headers['content-disposition']).toContain(
+      'Ana_Perez_Desarrollador_NET_Junior_CV.pdf',
+    );
   });
 
   it('resuelve colisiones de nombres al guardar dos veces', async () => {

@@ -81,6 +81,32 @@ describe('render de PDFs sin guardar', () => {
     expect(count.count).toBe(0);
   });
 
+  it('usa el titular del CV en el nombre cuando la oferta no trae un puesto claro', async () => {
+    test = await createTestContext();
+    await test.context.app.inject({
+      method: 'PUT',
+      url: '/api/profile',
+      headers: authHeaders(),
+      payload: { profile },
+    });
+
+    const response = await test.context.app.inject({
+      method: 'POST',
+      url: '/api/applications/render',
+      headers: authHeaders(),
+      payload: {
+        jobText: 'Búsqueda de una persona con conocimientos en C# y .NET para el área de sistemas.',
+        tailoredCv: { ...tailoredCv, headline: 'Desarrollador .NET Junior' },
+        coverLetter,
+        kind: 'cv',
+      },
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['content-disposition']).toContain('Desarrollador_NET_Junior');
+    expect(response.headers['content-disposition']).not.toContain('persona');
+  });
+
   it('genera la carta con el mismo endpoint', async () => {
     test = await createTestContext();
     await test.context.app.inject({

@@ -130,6 +130,42 @@ describe('tracker de postulaciones', () => {
     expect(ApplicationsResponse.parse(none.json()).applications).toHaveLength(0);
   });
 
+  it('deriva el puesto del titular del CV en filas viejas con puesto genérico', async () => {
+    test = await createTestContext();
+    const seeded = createApplication(test.context.db, {
+      company: 'Ketos Delphin',
+      position: 'persona con conocimientos en C# y',
+      jobText: 'Búsqueda de una persona con conocimientos en C# y .NET.',
+      matchPct: 60,
+      missingKeywords: [],
+      cvPath: 'cv.pdf',
+      letterPath: 'letter.pdf',
+      tailoredJson: JSON.stringify({
+        tailoredCv: { headline: 'Desarrollador .NET Junior' },
+      }),
+    });
+
+    expect(seeded.position).toBe('Desarrollador .NET Junior');
+
+    const list = await test.context.app.inject({
+      method: 'GET',
+      url: '/api/applications',
+      headers: authHeaders(),
+    });
+    const position = (list.json() as { applications: { position: string }[] }).applications[0]
+      ?.position;
+    expect(position).toBe('Desarrollador .NET Junior');
+
+    const detail = await test.context.app.inject({
+      method: 'GET',
+      url: `/api/applications/${seeded.id}`,
+      headers: authHeaders(),
+    });
+    expect((detail.json() as { application: { position: string } }).application.position).toBe(
+      'Desarrollador .NET Junior',
+    );
+  });
+
   it('rechaza un estado inválido', async () => {
     test = await createTestContext();
     const seeded = seedApplication();

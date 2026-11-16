@@ -436,7 +436,7 @@ Si el texto total supera la ventana de contexto del modelo, procesar por documen
 - Fechas en formato consistente; datos de contacto en texto plano.
 
 ### 12.5 Nombre de archivo (`filename.ts`)
-Formato: `Nombre_Apellido_Puesto_Empresa.pdf` (y `..._Carta.pdf`). Sin acentos ni caracteres especiales, espacios como guion bajo, longitud máxima ≈100 caracteres, colisiones resueltas con sufijo.
+Formato: `Nombre_Apellido_Puesto_CV.pdf` (y `..._Carta.pdf`), sin empresa. El puesto sale del `headline` del CV, que es el título que la persona ve; si falta, se usa una detección endurecida de la oferta. Un puesto genérico ("persona con conocimientos en…") se omite en vez de arrastrarlo al archivo. Sin acentos ni caracteres especiales, espacios como guion bajo, longitud máxima ≈100 caracteres, colisiones resueltas con sufijo.
 
 ## 13. API interna (borrador)
 
@@ -486,7 +486,7 @@ Cada paso termina con algo ejecutable y verificable. No avances al siguiente sin
 6. **Render y archivos.** Plantilla ATS, PDFs, nombre de archivo.
    *Listo cuando:* el texto extraído del PDF generado coincide con el contenido esperado y el nombre sigue el formato.
    *Resultado (2026-11-12):* completado. CV/carta en PDF, nombres
-   `Nombre_Apellido_Puesto_Empresa[_Carta].pdf`, descarga y texto extraído
+   `Nombre_Apellido_Puesto[_Carta].pdf`, descarga y texto extraído
    verificado. Ver `docs/decisions.md`.
 7. **Tracker.** CRUD, estados, historial, días transcurridos, filtros, exportar a Excel.
    *Listo cuando:* se recorre el ciclo draft → sent → interview → offer y se exporta el resultado.

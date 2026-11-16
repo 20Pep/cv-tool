@@ -4,6 +4,7 @@ import path from 'node:path';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { extractKeywords, matchKeywords } from '../../shared/keywords.js';
 import { detectLanguage } from '../../shared/language.js';
+import { resolvePosition } from '../../shared/position.js';
 import {
   ApplicationStatus,
   CreateApplicationRequest,
@@ -157,7 +158,12 @@ export function registerApplicationRoutes(
     };
     const meta = detectOfferMeta(parsed.data.jobText);
     const company = parsed.data.company?.trim() || meta.suggestedCompany || 'Empresa no indicada';
-    const position = parsed.data.position?.trim() || meta.suggestedPosition || 'Puesto no indicado';
+    const position =
+      resolvePosition({
+        explicit: parsed.data.position,
+        headline: parsed.data.tailoredCv.headline ?? stored.profile.basics.headline,
+        suggested: meta.suggestedPosition,
+      }) || 'Puesto no indicado';
     const rendered = await renderApplicationPdfs({
       profile: stored.profile,
       tailoredCv,
@@ -234,7 +240,12 @@ export function registerApplicationRoutes(
     const language = detectLanguage(parsed.data.jobText);
     const meta = detectOfferMeta(parsed.data.jobText);
     const company = parsed.data.company?.trim() || meta.suggestedCompany || 'Empresa no indicada';
-    const position = parsed.data.position?.trim() || meta.suggestedPosition || 'Puesto no indicado';
+    const position =
+      resolvePosition({
+        explicit: parsed.data.position,
+        headline: parsed.data.tailoredCv.headline ?? stored.profile.basics.headline,
+        suggested: meta.suggestedPosition,
+      }) || 'Puesto no indicado';
     const fullName = stored.profile.basics.fullName;
 
     try {
@@ -382,6 +393,18 @@ export function registerApplicationRoutes(
       return reply.code(404).send({ error: 'El archivo no existe.' });
     }
 
+    const stored = getStoredProfile(db);
+    const downloadName =
+      stored === null
+        ? filename
+        : buildPdfFilename(
+            {
+              fullName: stored.profile.basics.fullName,
+              position: application.position,
+            },
+            kind,
+          );
+
     const outputsRoot = path.resolve(config.outputsDir);
     const filePath = path.resolve(outputsRoot, filename);
 
@@ -391,7 +414,7 @@ export function registerApplicationRoutes(
 
     return reply
       .type('application/pdf')
-      .header('Content-Disposition', `attachment; filename="${filename}"`)
+      .header('Content-Disposition', `attachment; filename="${downloadName}"`)
       .send(createReadStream(filePath));
   });
 }
