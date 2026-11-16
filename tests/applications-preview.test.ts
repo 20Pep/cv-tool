@@ -89,6 +89,35 @@ describe('API de vista previa de postulación', () => {
     expect(preview.suggestedPosition).toBe('Analista de Datos');
   });
 
+  it('pasa el título pedido al generador', async () => {
+    let received: string | undefined;
+    const recordingTailor: TailorService = {
+      async preview(input) {
+        received = input.headline;
+        return fakeTailor.preview(input);
+      },
+    };
+    test = await createTestContext({ tailorService: recordingTailor });
+
+    const save = await test.context.app.inject({
+      method: 'PUT',
+      url: '/api/profile',
+      headers: authHeaders(),
+      payload: { profile },
+    });
+    expect(save.statusCode).toBe(200);
+
+    const response = await test.context.app.inject({
+      method: 'POST',
+      url: '/api/applications/preview',
+      headers: authHeaders(),
+      payload: { offerText, headline: 'Desarrollador .NET Junior' },
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(received).toBe('Desarrollador .NET Junior');
+  });
+
   it('rechaza una oferta demasiado corta', async () => {
     test = await createTestContext({ tailorService: fakeTailor });
     const response = await test.context.app.inject({

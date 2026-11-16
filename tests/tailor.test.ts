@@ -99,6 +99,13 @@ describe('detectOfferMeta', () => {
       detectOfferMeta(`# Desarrollador .NET Junior\n\n${genericOffer}`).suggestedPosition,
     ).toBe('Desarrollador .NET Junior');
   });
+
+  it('no toma un título de sección como "Detalle"', () => {
+    expect(
+      detectOfferMeta('# Detalle\n\nYou are the person they are looking for if you have.')
+        .suggestedPosition,
+    ).toBe('');
+  });
 });
 
 describe('TailorService', () => {
@@ -119,6 +126,35 @@ describe('TailorService', () => {
     expect(preview.keywords.missing).toContain('python');
     expect(preview.keywords.matchPct).toBeGreaterThan(0);
     expect(preview.keywords.matchPct).toBeLessThan(100);
+  });
+
+  it('reemplaza un titular que es una frase por el titular del perfil', async () => {
+    const genericCv = JSON.stringify({
+      ...JSON.parse(cvResponse),
+      headline: 'You are the person they are looking for',
+    });
+    const genericOffer =
+      'You are the person they are looking for. Join our team and grow with us in a great place.';
+    const service = createTailorService(async () => providerFromCv(genericCv));
+    const preview = await service.preview({
+      profile,
+      offerText: genericOffer,
+      model: { provider: 'fake', model: 'fake' },
+    });
+
+    expect(preview.tailoredCv.headline).toBe(profile.basics.headline);
+  });
+
+  it('usa el titular exacto pedido por la persona', async () => {
+    const service = createTailorService(async () => providerFromCv(cvResponse));
+    const preview = await service.preview({
+      profile,
+      offerText,
+      model: { provider: 'fake', model: 'fake' },
+      headline: 'Desarrollador .NET Junior',
+    });
+
+    expect(preview.tailoredCv.headline).toBe('Desarrollador .NET Junior');
   });
 
   it('no genera la carta si se pide solo el CV', async () => {

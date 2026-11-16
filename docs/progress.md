@@ -1,5 +1,20 @@
 # Progreso
 
+## Título del CV controlable (2026-11-16)
+
+- [x] Campo opcional **“Título del CV”** (vacío por defecto, máximo 80
+      caracteres). Si se completa, se usa exacto en el CV, el PDF y el nombre
+      del archivo; si no, la IA propone uno.
+- [x] El servidor y el cliente comparten `resolveHeadline`: pedido explícito →
+      headline de la IA (si no es una frase) → puesto objetivo → titular del
+      perfil.
+- [x] Se descartan como título “Detalle”, “Detalle de la oferta” y frases como
+      “You are the person they are looking for”.
+- [x] 199 tests + 5 E2E pasan. Descarga verificada:
+      `Ana_Perez_Desarrollador_NET_Junior_CV.pdf`.
+- [ ] Las postulaciones ya guardadas conservan su título viejo; hay que
+      regenerarlas para corregirlo.
+
 ## Carta de presentación opcional (2026-11-15)
 
 - [x] Checkbox **“Incluir carta de presentación”** antes de generar, activado

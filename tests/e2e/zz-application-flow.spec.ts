@@ -187,10 +187,18 @@ test('solo CV: la carta se puede omitir en la vista previa y en el tracker', asy
   await expect(checkbox).toBeChecked();
   await checkbox.uncheck();
 
+  // El título pedido por la persona manda sobre lo que devuelve la IA.
+  await page.getByPlaceholder('Ej.: Desarrollador .NET Junior').fill('Desarrollador .NET Junior');
+
   await page.getByRole('button', { name: 'Generar vista previa' }).click();
   await expect(page.getByRole('heading', { name: 'Vista previa del CV' })).toBeVisible();
+  await expect(page.getByText('Desarrollador .NET Junior', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Vista previa de la carta' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Descargar la carta' })).toHaveCount(0);
+
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Descargar CV', exact: true }).click();
+  expect((await download).suggestedFilename()).toBe('Ana_Perez_Desarrollador_NET_Junior_CV.pdf');
 
   await page.getByRole('button', { name: 'Confirmar ajuste' }).first().click();
   await page.getByRole('button', { name: 'Guardar en el tracker' }).click();
@@ -199,15 +207,17 @@ test('solo CV: la carta se puede omitir en la vista previa y en el tracker', asy
 
   await page.getByRole('link', { name: 'Ir al tracker' }).click();
   const firstRow = page.locator('tbody tr').first();
+  await expect(firstRow.getByText('Desarrollador .NET Junior')).toBeVisible();
   await expect(firstRow.getByRole('link', { name: 'CV' })).toBeVisible();
   await expect(firstRow.getByRole('link', { name: 'Carta' })).toHaveCount(0);
 
   const response = await page.request.get('/api/applications');
   expect(response.ok()).toBe(true);
   const applications = (await response.json()) as {
-    applications: { letterPath: string | null }[];
+    applications: { letterPath: string | null; position: string }[];
   };
   expect(applications.applications[0]?.letterPath).toBeNull();
+  expect(applications.applications[0]?.position).toBe('Desarrollador .NET Junior');
 });
 
 test('tracker: elimina una postulación con confirmación', async ({ page }) => {

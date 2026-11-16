@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { buildCvTextForMatch } from '../../shared/cvText.js';
 import { extractKeywords, matchKeywords } from '../../shared/keywords.js';
-import { cleanPosition, isGenericPosition } from '../../shared/position.js';
+import { cleanPosition, isGenericPosition, resolveHeadline } from '../../shared/position.js';
 import {
   type CoverLetter,
   CoverLetter as CoverLetterSchema,
@@ -39,6 +39,8 @@ export interface TailorInput {
   fidelity?: Fidelity;
   /** Si es false, se omite la generación de la carta. */
   includeCoverLetter?: boolean;
+  /** Titular exacto pedido por la persona; gana sobre lo que proponga la IA. */
+  headline?: string;
 }
 
 export interface TailorService {
@@ -58,11 +60,20 @@ export function createTailorService(factory: ProviderFactory = createProvider): 
       const targetPosition = input.targetPosition ?? meta.suggestedPosition;
       const fidelity = input.fidelity ?? 'enhanced';
 
-      const tailoredCv = await generateCvWithRetry(provider, cvPrompt, {
+      const generatedCv = await generateCvWithRetry(provider, cvPrompt, {
         ...input,
         fidelity,
         ...(targetPosition.length > 0 ? { targetPosition } : {}),
       });
+      const tailoredCv: TailoredCV = {
+        ...generatedCv,
+        headline: resolveHeadline({
+          requested: input.headline,
+          generated: generatedCv.headline,
+          suggested: targetPosition,
+          profile: input.profile.basics.headline,
+        }),
+      };
       const coverLetter =
         input.includeCoverLetter === false
           ? undefined
@@ -182,7 +193,13 @@ async function generateCvWithRetry(
   let lastError: unknown;
 
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
-    const user = `${buildCvUser(input.profile, input.offerText, input.targetPosition, input.fidelity ?? 'enhanced')}${retryNote(lastError)}`;
+    const user = `${buildCvUser(
+      input.profile,
+      input.offerText,
+      input.targetPosition,
+      input.headline,
+      input.fidelity ?? 'enhanced',
+    )}${retryNote(lastError)}`;
 
     try {
       const raw = await provider.generate({
@@ -299,8 +316,11 @@ function buildCvUser(
   profile: MasterProfile,
   offerText: string,
   targetPosition: string | undefined,
+  requestedHeadline: string | undefined,
   fidelity: Fidelity,
 ): string {
+  const requested = requestedHeadline?.trim();
+
   return [
     'PERFIL (JSON, fuente de verdad):',
     '<perfil>',
@@ -315,12 +335,18 @@ function buildCvUser(
     fidelity === 'strict'
       ? 'MODO ESTRICTO: no uses `stretch` ni `adjacentSkills`. Solo reescritura fiel de lo que existe en el perfil.'
       : 'MODO POTENCIADO: podés aplicar los ajustes amarillos (redondeo de cifras hasta +10%, un escalón de verbo y skills afines), marcándolos con `stretch` o `adjacentSkills` para que la persona los confirme.',
+    ...(requested === undefined || requested.length === 0
+      ? []
+      : [
+          '',
+          `TITULAR SOLICITADO POR LA PERSONA (usalo exactamente como \`headline\`): ${requested}`,
+        ]),
     ...(targetPosition === undefined
       ? []
       : [
           '',
           `PUESTO OBJETIVO (detectado de la oferta): ${targetPosition}`,
-          'Usalo como `headline` del CV (traducido si la oferta está en otro idioma).',
+          'Usalo como `headline` del CV (traducido si la oferta está en otro idioma), salvo que la persona haya pedido un titular exacto.',
         ]),
   ].join('\n');
 }

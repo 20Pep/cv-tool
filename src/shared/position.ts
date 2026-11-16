@@ -24,7 +24,7 @@ const SENTENCE_LIKE =
 const GENERIC_CONTENT =
   /\bcon\s+(?:conocimientos|experiencia)\b|\bwith\s+(?:knowledge|experience)\b/;
 const SECTION_HEADER =
-  /^(?:sobre nosotros|about us|requisitos|requirements|responsabilidades|responsibilities|beneficios|benefits|descripcion(?: del puesto)?|job description|detalles|details|ubicacion|location|modalidad|acerca de|el puesto|the role)\b/;
+  /^(?:sobre nosotros|about us|requisitos|requirements|responsabilidades|responsibilities|beneficios|benefits|descripcion(?: del puesto)?|detalle(?:s)?(?: de la oferta| del puesto)?|job description|detalles|details|ubicacion|location|modalidad|acerca de|el puesto|the role)\b/;
 const PLACEHOLDER = /^(?:puesto no indicado|empresa no indicada|n\/a|na|sin puesto|-+)$/;
 const DANGLING_END = /(?:^|\s)(?:y|e|o|u|con|en|de|del|para|por|and|with|for|in|to|of)$/;
 
@@ -73,4 +73,34 @@ export function resolvePosition({ explicit, headline, suggested }: PositionSourc
   }
 
   return '';
+}
+
+export interface HeadlineSources {
+  /** Titular exacto pedido por la persona. */
+  requested?: string;
+  /** Titular propuesto por la IA. */
+  generated?: string;
+  /** Puesto detectado de la oferta. */
+  suggested?: string;
+  /** Titular del perfil, último fallback. */
+  profile?: string;
+}
+
+/**
+ * Elige el titular del CV. El pedido explícito de la persona manda aunque sea
+ * genérico; los demás candidatos se descartan si son frases de la oferta.
+ */
+export function resolveHeadline({
+  requested,
+  generated,
+  suggested,
+  profile,
+}: HeadlineSources): string | undefined {
+  const candidates = [requested, generated, suggested, profile].map((value) =>
+    cleanPosition(value ?? ''),
+  );
+
+  return candidates.find(
+    (candidate, index) => candidate.length > 0 && (index === 0 || !isGenericPosition(candidate)),
+  );
 }

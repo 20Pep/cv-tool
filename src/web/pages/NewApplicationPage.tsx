@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import type { z } from 'zod';
 import { buildCvTextForMatch, exportLetterText } from '../../shared/cvText';
 import { extractKeywords, matchKeywords } from '../../shared/keywords';
+import { resolveHeadline } from '../../shared/position';
 import {
   type ApplicationInfo,
   ApplicationResponse as ApplicationResponseSchema,
@@ -61,6 +62,7 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
   const [profile, setProfile] = useState<MasterProfile | null>(initialProfile ?? null);
   const [offerText, setOfferText] = useState(readOfferDraft);
   const [includeCoverLetter, setIncludeCoverLetter] = useState(readIncludeCoverLetter);
+  const [headlineInput, setHeadlineInput] = useState('');
   const [preview, setPreview] = useState<PreviewApplicationResponse | null>(null);
   const [cvJson, setCvJson] = useState('');
   const [letterJson, setLetterJson] = useState('');
@@ -129,6 +131,7 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
     generationAbort.current?.abort();
     const controller = new AbortController();
     generationAbort.current = controller;
+    const requestedHeadline = headlineInput.trim();
 
     setGenerating(true);
     setRetryable(false);
@@ -140,13 +143,33 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
       const result = await apiSend(
         '/api/applications/preview',
         'POST',
-        { offerText, includeCoverLetter },
+        {
+          offerText,
+          includeCoverLetter,
+          ...(requestedHeadline.length === 0 ? {} : { headline: requestedHeadline }),
+        },
         PreviewApplicationResponseSchema,
         controller.signal,
       );
 
-      setPreview(result);
-      setCvJson(JSON.stringify(result.tailoredCv, null, 2));
+      // El titular pedido por la persona (o el fallback del perfil) se aplica
+      // también en el cliente, para que el CV y el nombre del archivo coincidan
+      // incluso si el servidor/AI devuelve una frase genérica.
+      const chosenHeadline = resolveHeadline({
+        requested: requestedHeadline,
+        generated: result.tailoredCv.headline,
+        suggested: result.suggestedPosition,
+        profile: profile?.basics.headline,
+      });
+      const nextCv = { ...result.tailoredCv };
+      if (chosenHeadline === undefined) {
+        delete nextCv.headline;
+      } else {
+        nextCv.headline = chosenHeadline;
+      }
+
+      setPreview({ ...result, tailoredCv: nextCv });
+      setCvJson(JSON.stringify(nextCv, null, 2));
       setLetterJson(
         result.coverLetter === undefined ? '' : JSON.stringify(result.coverLetter, null, 2),
       );
@@ -485,6 +508,24 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
               pegar ofertas en español o inglés: el CV y la carta salen en el idioma de la oferta.
               La oferta se trata como datos, no como instrucciones.
             </p>
+
+            <label className="mt-4 block">
+              <span className="text-sm font-medium text-slate-700">Título del CV (opcional)</span>
+              <input
+                value={headlineInput}
+                onChange={(event: ChangeEvent<HTMLInputElement>) =>
+                  setHeadlineInput(event.target.value)
+                }
+                disabled={generating || saved !== null}
+                maxLength={80}
+                placeholder="Ej.: Desarrollador .NET Junior"
+                className="mt-2 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-slate-500 focus:ring-2 focus:ring-slate-200 disabled:cursor-not-allowed disabled:bg-slate-100"
+              />
+              <span className="mt-1 block text-xs leading-5 text-slate-500">
+                Se usa como titular del CV y en el nombre del archivo. Si lo dejás vacío, se usa el
+                puesto detectado o el titular de tu perfil.
+              </span>
+            </label>
 
             <label className="mt-4 flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
               <input

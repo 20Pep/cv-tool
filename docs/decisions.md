@@ -946,6 +946,34 @@ indicado” en vez de la frase. Total: **193 tests** + 5 E2E.
 **Tests:** 193 unitarios (generación sin carta, guardado con `letterPath: null`,
 descarga de carta inexistente) + 5 E2E (flujo solo CV con checkbox y tracker).
 
+## 2026-11-16 — Título del CV controlable
+
+### D-046 — Campo opcional “Título del CV” y saneamiento del headline
+
+**Síntoma:** una generación quedó con el título del CV
+`You are the person they are looking for if you have` y el archivo
+`..._Detalle_CV.pdf`. La IA devolvió una frase de la oferta como `headline` y
+la heurística capturó “Detalle” (título de sección).
+
+**Arreglo:**
+
+- Nuevo campo opcional **“Título del CV”** en la pantalla de postulación
+  (máximo 80 caracteres, vacío por defecto). Se envía como `headline`; si está
+  presente, se usa exacto en el CV, el PDF y el nombre del archivo. También se
+  incluye en el prompt como `TITULAR SOLICITADO POR LA PERSONA`.
+- `resolveHeadline` (en `src/shared/position.ts`) se comparte entre servidor y
+  cliente: pedido explícito → headline de la IA (si no es genérico) → puesto
+  objetivo → titular del perfil → sin titular.
+- Se agregan “Detalle” / “Detalle de la oferta” y frases con pronombre/verbo
+  (`you are`, `looking for`, etc.) a los descartes.
+- El cliente aplica el mismo reemplazo después del preview, así una respuesta
+  mockeada o un servidor viejo tampoco muestran una frase como título.
+- Las postulaciones ya guardadas conservan su título viejo; se puede regenerar
+  con el campo nuevo.
+
+**Tests:** 199 unitarios + 5 E2E (título explícito en preview, descarga
+`Ana_Perez_Desarrollador_NET_Junior_CV.pdf` y tracker).
+
 ## [VERIFICAR] de PROJECT.md §10.2
 
 | Punto                                          | Resultado                                                                                                                                                                  |

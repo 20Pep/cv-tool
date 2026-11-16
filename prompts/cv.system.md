@@ -95,8 +95,12 @@ solo reescritura fiel.
    y la carta no llevan cifras nuevas.
 5. **Faltantes:** lo que la oferta pide y el perfil no tiene ni de forma afín
    va en `keywordsMissing`.
-6. **Cargo y titular:** si el prompt incluye un PUESTO OBJETIVO, usalo como
-   `headline` del CV (traducido si la oferta está en otro idioma).
+6. **Cargo y titular:** si el mensaje incluye un TITULAR SOLICITADO POR LA
+   PERSONA, usalo exactamente como `headline`. Si no, si incluye un PUESTO
+   OBJETIVO, usalo como `headline` (traducido si la oferta está en otro
+   idioma). Si no hay ninguno, el `headline` debe ser un **título corto del
+   puesto** (2 a 6 palabras), nunca una frase ni una oración de la oferta. No
+   cambies el nivel, la empresa ni las responsabilidades. No inventes cargos.
 7. **Estilo:** bullets concisos, verbo de acción al inicio, sin primera persona,
    sin relleno. Nada de tablas, columnas ni íconos: el formato lo arma el
    código después.
@@ -110,7 +114,7 @@ forma exacta:
 
 {
   "summary": "string",
-  "headline": "string opcional, en el idioma de la oferta",
+  "headline": "título corto del puesto (2-6 palabras), en el idioma de la oferta",
   "experience": [
     {
       "experienceId": "id de una experiencia del perfil",

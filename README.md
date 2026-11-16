@@ -95,6 +95,8 @@ como enviada automáticamente.
   seleccionable.
 - Carta de presentación **opcional** en PDF, a partir de tu perfil y de la
   oferta (o de tu borrador). Si no la necesitás, se genera solo el CV.
+- Podés fijar el **título del CV** (opcional); se usa en el PDF y en el nombre
+  del archivo. Si lo dejás vacío, la IA propone un título corto.
 - Archivos con nombre `Nombre_Apellido_Puesto_CV.pdf` y
   `..._Carta.pdf`.
 - Keywords cubiertas y faltantes, y un **match %** calculado por código, no por

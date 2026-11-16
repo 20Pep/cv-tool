@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { cleanPosition, isGenericPosition, resolvePosition } from '../src/shared/position.js';
+import {
+  cleanPosition,
+  isGenericPosition,
+  resolveHeadline,
+  resolvePosition,
+} from '../src/shared/position.js';
 
 describe('puesto de la postulación', () => {
   it('rechaza frases genéricas de la oferta', () => {
@@ -11,6 +16,8 @@ describe('puesto de la postulación', () => {
     expect(isGenericPosition('You are the person we need')).toBe(true);
     expect(isGenericPosition('Requisitos')).toBe(true);
     expect(isGenericPosition('Sobre nosotros')).toBe(true);
+    expect(isGenericPosition('Detalle')).toBe(true);
+    expect(isGenericPosition('Detalle de la oferta')).toBe(true);
     expect(isGenericPosition('Puesto no indicado')).toBe(true);
   });
 
@@ -56,5 +63,42 @@ describe('puesto de la postulación', () => {
         suggested: 'Puesto no indicado',
       }),
     ).toBe('');
+  });
+
+  it('el titular pedido por la persona gana sobre todo', () => {
+    expect(
+      resolveHeadline({
+        requested: 'Desarrollador .NET Junior',
+        generated: 'You are the person they are looking for',
+        suggested: 'Detalle',
+        profile: 'Analista de datos',
+      }),
+    ).toBe('Desarrollador .NET Junior');
+  });
+
+  it('descarta un titular que es una frase y usa el puesto o el perfil', () => {
+    expect(
+      resolveHeadline({
+        generated: 'You are the person they are looking for',
+        suggested: 'Backend Engineer',
+        profile: 'Analista de datos',
+      }),
+    ).toBe('Backend Engineer');
+
+    expect(
+      resolveHeadline({
+        generated: 'You are the person they are looking for',
+        suggested: 'Detalle de la oferta',
+        profile: 'Analista de datos',
+      }),
+    ).toBe('Analista de datos');
+
+    expect(
+      resolveHeadline({
+        generated: 'You are the person they are looking for',
+        suggested: 'Detalle',
+        profile: 'Puesto no indicado',
+      }),
+    ).toBeUndefined();
   });
 });
