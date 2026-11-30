@@ -104,6 +104,41 @@ como enviada automáticamente.
 - Una fila en el tracker con estado, historial, días transcurridos, notas y
   enlaces a los PDFs.
 
+## Usar la interfaz desplegada (Vercel/Netlify)
+
+La app también funciona con el **frontend en un dominio público** y el backend
+en tu computadora. La web no guarda tus datos: pide todo a tu cv-tool local con
+un token.
+
+1. Desplegá el repo (incluye `vercel.json`; en Netlify usá `dist/web` como
+   directorio de publicación).
+2. En tu computadora, iniciá cv-tool permitiendo ese dominio:
+
+   ```bash
+   # macOS / Linux
+   CVTOOL_ALLOWED_ORIGINS=https://tu-app.vercel.app npm start
+
+   # Windows (PowerShell)
+   $env:CVTOOL_ALLOWED_ORIGINS="https://tu-app.vercel.app"; npm start
+   ```
+
+3. La terminal imprime el **token de conexión** (también aparece en
+   **Ajustes → Conexión con la web pública**).
+4. Abrí el sitio desplegado, cargá el token y presioná **Conectar**.
+
+Reglas del modo remoto:
+
+- El servidor sigue escuchando solo en `127.0.0.1`; no se abre a Internet.
+- Solo se aceptan los orígenes exactos de `CVTOOL_ALLOWED_ORIGINS`. Nunca uses
+  `*`.
+- El token se guarda en `data/pair-token` y sobrevive a los reinicios. Podés
+  fijarlo con `CVTOOL_PAIR_TOKEN` (mínimo 32 caracteres).
+- Si cambiás el puerto con `CVTOOL_PORT`, ajustá también la URL del servidor en
+  la pantalla de conexión.
+- El navegador exige que el sitio sea HTTPS y que cv-tool responda CORS. Si la
+  página dice que no encuentra el servidor, revisá que cv-tool esté corriendo y
+  que el origen esté permitido.
+
 ## Privacidad
 
 - Los datos, la base SQLite, los uploads y los PDFs quedan en tu máquina.
@@ -120,6 +155,9 @@ como enviada automáticamente.
 - El servidor escucha solo en `127.0.0.1`.
 - Valida `Host` y `Origin`, exige una cookie de sesión y usa un token de
   lanzamiento de un solo uso.
+- El frontend público se autentica con un bearer token de 32 bytes, solo desde
+  los orígenes declarados en `CVTOOL_ALLOWED_ORIGINS`, con preflight CORS y
+  `Access-Control-Allow-Private-Network`.
 - El texto de la oferta se trata como contenido no confiable y va delimitado en
   el prompt.
 - El MVP usa `generate/text` de OpenCode: no hay sesión de agente ni ejecución
@@ -132,17 +170,17 @@ como enviada automáticamente.
 
 ## Comandos
 
-| Comando | Qué hace |
-|---|---|
-| `npm run dev` | Fastify + Vite en modo desarrollo |
-| `npm run build` | Compila el frontend y el servidor |
-| `npm start` | Ejecuta lo compilado |
-| `npm test` | Tests unitarios y de integración |
-| `npm run test:e2e` | Compila y corre Playwright |
-| `npm run lint` | Biome |
-| `npm run typecheck` | TypeScript estricto |
-| `npm run prototype` | Spike de prompts contra OpenCode |
-| `npm run check` | typecheck + lint + test |
+| Comando             | Qué hace                          |
+| ------------------- | --------------------------------- |
+| `npm run dev`       | Fastify + Vite en modo desarrollo |
+| `npm run build`     | Compila el frontend y el servidor |
+| `npm start`         | Ejecuta lo compilado              |
+| `npm test`          | Tests unitarios y de integración  |
+| `npm run test:e2e`  | Compila y corre Playwright        |
+| `npm run lint`      | Biome                             |
+| `npm run typecheck` | TypeScript estricto               |
+| `npm run prototype` | Spike de prompts contra OpenCode  |
+| `npm run check`     | typecheck + lint + test           |
 
 Variables útiles:
 
@@ -151,6 +189,8 @@ Variables útiles:
 - `CVTOOL_DATA_DIR`
 - `CVTOOL_NO_OPEN=1` para no abrir el navegador
 - `CVTOOL_OPENCODE_URL`, `OPENCODE_SERVER_PASSWORD`
+- `CVTOOL_ALLOWED_ORIGINS` (orígenes del frontend público, separados por coma)
+- `CVTOOL_PAIR_TOKEN` (fuerza el token de vinculación; mínimo 32 caracteres)
 
 ## Problemas comunes
 

@@ -19,6 +19,17 @@ const viteUrl = vite.resolvedUrls?.local[0] ?? `http://127.0.0.1:${server.config
 
 console.log(`API: ${server.url}`);
 console.log(`Web: ${viteUrl}`);
+
+if (server.config.allowedOrigins.length > 0) {
+  console.log('');
+  console.log('Frontend publico habilitado para:');
+  for (const origin of server.config.allowedOrigins) {
+    console.log(`  - ${origin}`);
+  }
+  console.log('');
+  console.log('Token de conexion (pegalo en la web publica):');
+  console.log(`  ${server.config.pairToken}`);
+}
 openBrowser(server.launchUrl);
 
 let closing = false;

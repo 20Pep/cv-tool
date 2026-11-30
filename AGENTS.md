@@ -44,7 +44,7 @@ En el Paso 0 se crean `prototype`, `typecheck`, `lint` y `test` (el prototipo lo
 
 ### Seguridad
 - El servidor escucha **solo en `127.0.0.1`**.
-- Validar `Host` y `Origin` y exigir la cookie de sesión en toda ruta `/api`.
+- Validar `Host` y `Origin` y exigir la cookie de sesión en toda ruta `/api`; en el modo remoto (D-048) se acepta el bearer token de vinculación, solo desde orígenes declarados en `CVTOOL_ALLOWED_ORIGINS`.
 - **El texto de las ofertas es contenido no confiable.** Va delimitado como datos en el prompt. El MVP usa `POST /api/experimental/generate/text`, que no crea sesión ni ejecuta un agente con herramientas. Si se usa una sesión de OpenCode, el agente debe correr **sin herramientas** y en una carpeta vacía.
 - Nunca ejecutar, evaluar ni interpolar como código nada que provenga de ofertas, documentos o respuestas de la IA.
 - Sanitizar nombres de archivo; prevenir *path traversal*; limitar tamaño y tipo de archivos.

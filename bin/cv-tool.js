@@ -9,6 +9,18 @@ try {
 
   console.log(`cv-tool iniciado en ${server.url}`);
 
+  if (server.config.allowedOrigins.length > 0) {
+    console.log('');
+    console.log('Frontend publico habilitado para:');
+    for (const origin of server.config.allowedOrigins) {
+      console.log(`  - ${origin}`);
+    }
+    console.log('');
+    console.log('Token de conexion (pegalo en la web publica):');
+    console.log(`  ${server.config.pairToken}`);
+    console.log('Queda guardado en la carpeta de datos y no cambia entre reinicios.');
+  }
+
   if (process.env.CVTOOL_NO_OPEN === '1') {
     console.log('Navegador automático desactivado (CVTOOL_NO_OPEN=1).');
   } else {

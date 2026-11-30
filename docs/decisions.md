@@ -1018,6 +1018,61 @@ los ajustes sigue a la vista.
 sola y que el botón la elimina; `/api/providers` se mockea para que la suite no
 dependa de un OpenCode vivo.
 
+## 2026-11-30 - Frontend público con backend local
+
+### D-048 - La interfaz puede vivir en un dominio público y el backend seguir local
+
+**Pedido:** desplegar el frontend (Vercel/Netlify) para entrar desde cualquier
+navegador, sin hostear backend ni OpenCode en la nube. Cada persona corre su
+cv-tool y su OpenCode en su máquina.
+
+**Decisión:**
+
+- El servidor sigue escuchando **solo en `127.0.0.1`** y sigue sin cuentas.
+- Los orígenes del frontend público se declaran en `CVTOOL_ALLOWED_ORIGINS`
+  (lista separada por coma, solo esquema + host + puerto, sin comodines). Un
+  valor inválido corta el arranque.
+- El modo remoto usa **bearer token**, porque la cookie `SameSite=Strict` no
+  viaja entre orígenes y los navegadores bloquean cookies de terceros. El token
+  se genera con 32 bytes aleatorios, se guarda en `data/pair-token` con permisos
+  `0600` y se acepta en `Authorization: Bearer ...`. La app servida por cv-tool
+  sigue usando la cookie.
+- Se responde el preflight `OPTIONS` con el origen exacto, los métodos, los
+  headers pedidos y `Access-Control-Allow-Private-Network: true` cuando Chrome
+  lo solicita. No se habilita `Access-Control-Allow-Credentials`: el modo
+  remoto no usa cookies.
+- Se elimina el bloqueo genérico de `sec-fetch-site: cross-site`. Ahora un
+  pedido cross-site se acepta solo si su `Origin` está en la allowlist; sin
+  `Origin`, se sigue rechazando.
+- `GET /api/pairing` (autenticado) devuelve token, puerto y orígenes.
+- Frontend: la base de la API sale de `VITE_API_BASE`, de un override guardado
+  en `localStorage` o del mismo origen. Cualquier página fuera de loopback se
+  trata como remota y muestra una pantalla de conexión.
+- Las descargas que antes eran `<a href="/api/...">` pasan a `fetch` con bearer
+  (`apiDownloadGet`), porque un link no puede mandar el header.
+- `vercel.json` publica `dist/web` con fallback de SPA.
+
+**Por qué:** evita reescribir en el navegador la validación anti-invención, el
+render de PDFs, SQLite y la ingesta. El backend local sigue siendo el dueño de
+los datos y de la llamada a OpenCode.
+
+**Riesgos y límites:**
+
+- El token es un secreto de larga vida. Para revocarlo hay que borrar
+  `data/pair-token` y reiniciar. Un XSS en el frontend público podría leerlo.
+- El modo remoto no se probó todavía contra un origen HTTPS real: falta
+  verificar mixed content, Private Network Access y Safari en un dominio
+  desplegado. La prueba local fue Chromium entre `http://127.0.0.1:4174` y
+  `http://127.0.0.1:3010`.
+- `CVTOOL_ALLOWED_ORIGINS` no admite comodines a propósito: `--cors *` sobre un
+  servidor con acceso a la IA local sería peligroso.
+- No hay rate limit específico para el token; 32 bytes aleatorios lo hacen
+  inviable de adivinar.
+
+**Verificación:** 209 tests unitarios, 6 E2E y una prueba real con Chromium:
+origen distinto → preflight CORS con `Authorization` → dashboard; token
+inválido → pantalla de conexión; servidor apagado → mensaje de error.
+
 ## [VERIFICAR] de PROJECT.md §10.2
 
 | Punto                                          | Resultado                                                                                                                                                                  |

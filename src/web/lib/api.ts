@@ -1,4 +1,5 @@
 import type { ZodType } from 'zod';
+import { API_BASE, getPairToken, IS_REMOTE } from './connection';
 
 export class ApiError extends Error {
   readonly status: number;
@@ -10,9 +11,24 @@ export class ApiError extends Error {
   }
 }
 
+/** URL completa del backend local cuando la interfaz corre en otro origen. */
+function requestUrl(path: string): string {
+  return `${API_BASE}${path}`;
+}
+
+/** El backend local acepta cookie en mismo origen o bearer token entre orígenes. */
+function authHeaders(): Record<string, string> {
+  if (!IS_REMOTE) {
+    return {};
+  }
+
+  const token = getPairToken();
+  return token === null ? {} : { Authorization: `Bearer ${token}` };
+}
+
 export async function apiGet<T>(path: string, schema: ZodType<T>): Promise<T> {
-  const response = await fetch(path, {
-    headers: { Accept: 'application/json' },
+  const response = await fetch(requestUrl(path), {
+    headers: { Accept: 'application/json', ...authHeaders() },
     cache: 'no-store',
   });
 
@@ -26,11 +42,12 @@ export async function apiSend<T>(
   schema: ZodType<T>,
   signal?: AbortSignal,
 ): Promise<T> {
-  const response = await fetch(path, {
+  const response = await fetch(requestUrl(path), {
     method,
     headers: {
       Accept: 'application/json',
       'Content-Type': 'application/json',
+      ...authHeaders(),
     },
     body: JSON.stringify(body),
     ...(signal === undefined ? {} : { signal }),
@@ -48,8 +65,9 @@ export function isAbortError(error: unknown): boolean {
 }
 
 export async function apiUpload<T>(path: string, body: FormData, schema: ZodType<T>): Promise<T> {
-  const response = await fetch(path, {
+  const response = await fetch(requestUrl(path), {
     method: 'POST',
+    headers: authHeaders(),
     body,
   });
 
@@ -57,9 +75,9 @@ export async function apiUpload<T>(path: string, body: FormData, schema: ZodType
 }
 
 export async function apiDelete<T>(path: string, schema: ZodType<T>): Promise<T> {
-  const response = await fetch(path, {
+  const response = await fetch(requestUrl(path), {
     method: 'DELETE',
-    headers: { Accept: 'application/json' },
+    headers: { Accept: 'application/json', ...authHeaders() },
   });
 
   return parseResponse(response, schema);
@@ -76,26 +94,49 @@ export async function apiDownload(
   fallbackName: string,
   accept = 'application/pdf',
 ): Promise<string> {
-  const response = await fetch(path, {
+  const response = await fetch(requestUrl(path), {
     method: 'POST',
     headers: {
       Accept: accept,
       'Content-Type': 'application/json',
+      ...authHeaders(),
     },
     body: JSON.stringify(body),
   });
 
   if (response.status === 401) {
-    throw new ApiError(
-      'No hay una sesión válida. Volvé a ejecutar cv-tool y usá la URL que abre automáticamente.',
-      401,
-    );
+    throw new ApiError(sessionMessage(), 401);
   }
 
   if (!response.ok) {
     throw new ApiError(await readError(response), response.status);
   }
 
+  return saveResponseFile(response, fallbackName);
+}
+
+/**
+ * GET de un archivo con autenticación. En modo remoto un `<a href>` no lleva
+ * el bearer token, así que la descarga se pide por fetch y se guarda como blob.
+ */
+export async function apiDownloadGet(path: string, fallbackName: string): Promise<string> {
+  const response = await fetch(requestUrl(path), {
+    headers: { Accept: '*/*', ...authHeaders() },
+    cache: 'no-store',
+  });
+
+  if (response.status === 401) {
+    throw new ApiError(sessionMessage(), 401);
+  }
+
+  if (!response.ok) {
+    throw new ApiError(await readError(response), response.status);
+  }
+
+  return saveResponseFile(response, fallbackName);
+}
+
+async function saveResponseFile(response: Response, fallbackName: string): Promise<string> {
   const disposition = response.headers.get('Content-Disposition') ?? '';
   const filename = /filename="([^"]+)"/.exec(disposition)?.[1] ?? fallbackName;
   const url = URL.createObjectURL(await response.blob());
@@ -113,10 +154,7 @@ export async function apiDownload(
 
 async function parseResponse<T>(response: Response, schema: ZodType<T>): Promise<T> {
   if (response.status === 401) {
-    throw new ApiError(
-      'No hay una sesión válida. Volvé a ejecutar cv-tool y usá la URL que abre automáticamente.',
-      401,
-    );
+    throw new ApiError(sessionMessage(), 401);
   }
 
   if (!response.ok) {
@@ -130,6 +168,12 @@ async function parseResponse<T>(response: Response, schema: ZodType<T>): Promise
   }
 
   return parsed.data;
+}
+
+function sessionMessage(): string {
+  return IS_REMOTE
+    ? 'La conexión con cv-tool no es válida. Volvé a la pantalla de conexión y pegá el token otra vez.'
+    : 'No hay una sesión válida. Volvé a ejecutar cv-tool y usá la URL que abre automáticamente.';
 }
 
 async function readError(response: Response): Promise<string> {

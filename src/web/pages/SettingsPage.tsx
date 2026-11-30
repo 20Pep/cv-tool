@@ -2,6 +2,8 @@ import { type ChangeEvent, useCallback, useEffect, useMemo, useState } from 'rea
 import {
   type LLMModelInfo,
   type LLMSettings,
+  type PairingResponse,
+  PairingResponse as PairingResponseSchema,
   type ProvidersResponse,
   ProvidersResponse as ProvidersResponseSchema,
   SettingsResponse,
@@ -10,11 +12,17 @@ import {
   type TestConnectionResponse,
   TestConnectionResponse as TestConnectionResponseSchema,
 } from '../../shared/schemas';
-import { apiGet, apiSend } from '../lib/api';
+import { apiDownloadGet, apiGet, apiSend } from '../lib/api';
+import { API_BASE, clearPairToken, IS_REMOTE, resetConnection } from '../lib/connection';
 
 export function SettingsPage() {
   const [providers, setProviders] = useState<ProvidersResponse | null>(null);
   const [system, setSystem] = useState<SystemInfoResponse | null>(null);
+  const [pairing, setPairing] = useState<PairingResponse | null>(null);
+  const [copied, setCopied] = useState(false);
+  const [backingUp, setBackingUp] = useState(false);
+  const [backupError, setBackupError] = useState<string | null>(null);
+
   const [selected, setSelected] = useState<LLMSettings | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -32,12 +40,14 @@ export function SettingsPage() {
     setSaveError(null);
 
     try {
-      const [data, systemData] = await Promise.all([
+      const [data, systemData, pairingData] = await Promise.all([
         apiGet('/api/providers', ProvidersResponseSchema),
         apiGet('/api/system', SystemInfoResponseSchema).catch(() => null),
+        apiGet('/api/pairing', PairingResponseSchema).catch(() => null),
       ]);
       setProviders(data);
       setSystem(systemData);
+      setPairing(pairingData);
 
       const savedModel = data.models.find(
         (model) => model.provider === data.current.provider && model.model === data.current.model,
@@ -201,6 +211,33 @@ export function SettingsPage() {
       setSaveError(messageFor(caught));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const downloadBackup = async () => {
+    setBackingUp(true);
+    setBackupError(null);
+
+    try {
+      await apiDownloadGet('/api/backup', 'cv-tool-backup.sqlite');
+    } catch (caught) {
+      setBackupError(messageFor(caught));
+    } finally {
+      setBackingUp(false);
+    }
+  };
+
+  const copyToken = async () => {
+    if (pairing === null) {
+      return;
+    }
+
+    try {
+      await navigator.clipboard.writeText(pairing.token);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2_000);
+    } catch {
+      // Sin permiso de portapapeles: el token está visible para copiarlo a mano.
     }
   };
 
@@ -481,17 +518,96 @@ export function SettingsPage() {
               </dl>
             )}
 
-            <a
-              href="/api/backup"
-              download
-              className="mt-4 inline-block rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+            <button
+              type="button"
+              onClick={() => void downloadBackup()}
+              disabled={backingUp}
+              className="mt-4 inline-block rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              Descargar copia de seguridad
-            </a>
+              {backingUp ? 'Preparando copia…' : 'Descargar copia de seguridad'}
+            </button>
+            {backupError === null ? null : (
+              <p className="mt-2 text-sm text-rose-700">{backupError}</p>
+            )}
             <p className="mt-2 text-xs leading-5 text-slate-500">
               Incluye perfil, postulaciones, notas e historial. Los PDFs no se copian: se pueden
               volver a generar desde cada postulación guardada.
             </p>
+          </section>
+
+          <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+            <h2 className="text-lg font-semibold">Conexión con la web pública</h2>
+            <p className="mt-1 max-w-2xl text-sm text-slate-600">
+              La interfaz desplegada (por ejemplo en Vercel o Netlify) no guarda tus datos: se
+              conecta a este cv-tool local con un token. Así podés usar la app desde cualquier
+              navegador sin subir nada a la nube.
+            </p>
+
+            {pairing === null ? (
+              <p className="mt-4 rounded-xl bg-slate-50 p-4 text-sm text-slate-600">
+                No pude leer los datos de conexión.
+              </p>
+            ) : (
+              <>
+                <dl className="mt-4 rounded-xl bg-slate-50 p-4 text-xs">
+                  <dt className="font-medium text-slate-900">Servidor local</dt>
+                  <dd className="mt-1 break-all font-mono text-[11px] leading-5 text-slate-700">
+                    {IS_REMOTE ? API_BASE : `http://127.0.0.1:${pairing.port}`}
+                  </dd>
+                  <dt className="mt-3 font-medium text-slate-900">Orígenes permitidos</dt>
+                  <dd className="mt-1 break-all text-[11px] leading-5 text-slate-700">
+                    {pairing.allowedOrigins.length === 0
+                      ? 'Solo la app local. Configurá CVTOOL_ALLOWED_ORIGINS para habilitar el frontend público.'
+                      : pairing.allowedOrigins.join(', ')}
+                  </dd>
+                </dl>
+
+                <div className="mt-4">
+                  <p className="text-sm font-medium text-slate-900">Token de conexión</p>
+                  <p className="mt-2 break-all rounded-lg bg-slate-900 px-3 py-2 font-mono text-xs leading-5 text-slate-100">
+                    {pairing.token}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void copyToken()}
+                    className="mt-3 rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+                  >
+                    {copied ? 'Copiado' : 'Copiar token'}
+                  </button>
+                </div>
+
+                <p className="mt-4 text-xs leading-5 text-slate-500">
+                  El token queda en la carpeta de datos y sobrevive a los reinicios. Para habilitar
+                  otro origen, iniciá cv-tool con{' '}
+                  <code className="font-mono">CVTOOL_ALLOWED_ORIGINS</code>.
+                </p>
+              </>
+            )}
+
+            {IS_REMOTE ? (
+              <div className="mt-5 flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    clearPairToken();
+                    window.location.reload();
+                  }}
+                  className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+                >
+                  Desconectar este navegador
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    resetConnection();
+                    window.location.reload();
+                  }}
+                  className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+                >
+                  Cambiar servidor
+                </button>
+              </div>
+            ) : null}
           </section>
 
           <p className="text-xs leading-5 text-slate-500">

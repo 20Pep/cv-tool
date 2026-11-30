@@ -386,6 +386,18 @@ export const SystemInfoResponse = z.object({
 
 export type SystemInfoResponse = z.infer<typeof SystemInfoResponse>;
 
+/**
+ * Datos para vincular el frontend público con esta instancia local. Solo se
+ * sirve autenticado (cookie local o bearer token).
+ */
+export const PairingResponse = z.object({
+  token: z.string(),
+  port: z.number().int().positive(),
+  allowedOrigins: z.array(z.string()),
+});
+
+export type PairingResponse = z.infer<typeof PairingResponse>;
+
 export const ApplicationInfo = z.object({
   id: z.number().int().positive(),
   company: z.string(),

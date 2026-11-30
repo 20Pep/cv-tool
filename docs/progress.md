@@ -1,5 +1,27 @@
 # Progreso
 
+## Frontend público con backend local (2026-11-30)
+
+- [x] El servidor local acepta pedidos de un frontend desplegado solo desde los
+      orígenes exactos de `CVTOOL_ALLOWED_ORIGINS`.
+- [x] Preflight CORS con `Authorization`, `Access-Control-Allow-Private-Network`
+      y `Vary: Origin`; sin `Access-Control-Allow-Credentials`.
+- [x] Vinculación con bearer token de 32 bytes, persistido en
+      `data/pair-token` (`0600`) y aceptado además de la cookie local.
+- [x] `GET /api/pairing` autenticado con token, puerto y orígenes permitidos.
+- [x] Pantalla de conexión cuando la interfaz corre fuera de loopback: detecta
+      servidor apagado, token inválido y muestra el comando con el origen actual.
+- [x] Base de la API configurable (`VITE_API_BASE` + override en `localStorage`).
+- [x] Descargas de PDFs y copia de seguridad con `fetch` + bearer (los `<a href>`
+      no llevan el token).
+- [x] `vercel.json` para publicar `dist/web` como SPA.
+- [x] 209 tests + 6 E2E pasan. Probado en Chromium con dos orígenes reales:
+      conexión válida, token inválido y servidor apagado.
+- [ ] Falta probar el modo remoto contra un dominio HTTPS real (mixed content,
+      PNA y Safari) antes de dar el deploy por cerrado.
+- [ ] El paquete no está publicado en npm: hoy las instrucciones para levantar
+      el backend local son `npm run build && npm start` desde el repo.
+
 ## Guardado automático de la oferta (2026-11-30)
 
 - [x] Al generar la vista previa, la postulación se guarda sola como borrador

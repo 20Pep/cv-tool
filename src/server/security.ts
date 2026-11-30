@@ -8,20 +8,26 @@ export interface SecurityOptions {
   vitePort: number;
   isDev: boolean;
   sessionToken: string;
+  pairToken: string;
+  /** Orígenes públicos autorizados (frontend desplegado). */
+  allowedOrigins: readonly string[];
 }
 
 export function registerSecurity(app: FastifyInstance, options: SecurityOptions): void {
   const allowedHosts = new Set([`127.0.0.1:${options.port}`, `localhost:${options.port}`]);
 
-  const allowedOrigins = new Set([
+  const localOrigins = new Set([
     `http://127.0.0.1:${options.port}`,
     `http://localhost:${options.port}`,
   ]);
 
   if (options.isDev) {
-    allowedOrigins.add(`http://127.0.0.1:${options.vitePort}`);
-    allowedOrigins.add(`http://localhost:${options.vitePort}`);
+    localOrigins.add(`http://127.0.0.1:${options.vitePort}`);
+    localOrigins.add(`http://localhost:${options.vitePort}`);
   }
+
+  const remoteOrigins = new Set(options.allowedOrigins);
+  const allowedOrigins = new Set([...localOrigins, ...remoteOrigins]);
 
   app.addHook('onRequest', async (request, reply) => {
     const host = request.headers.host;
@@ -31,24 +37,51 @@ export function registerSecurity(app: FastifyInstance, options: SecurityOptions)
     }
 
     const origin = request.headers.origin;
+
     if (origin !== undefined && !allowedOrigins.has(origin)) {
       return reply.code(403).send({ error: 'Origen no permitido.' });
     }
 
-    if (request.headers['sec-fetch-site'] === 'cross-site') {
+    // Un pedido cross-site sin Origin (formularios, imágenes) no puede leer
+    // nada ni mandar credenciales; lo cortamos por las dudas. Con Origin
+    // permitido, en cambio, es justamente el flujo del frontend público.
+    if (request.headers['sec-fetch-site'] === 'cross-site' && origin === undefined) {
       return reply.code(403).send({ error: 'Origen no permitido.' });
+    }
+
+    if (request.method === 'OPTIONS') {
+      if (origin === undefined) {
+        return reply.code(204).send();
+      }
+
+      setCorsHeaders(reply, origin);
+      reply.header('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+
+      const requestedHeaders = request.headers['access-control-request-headers'];
+      reply.header(
+        'Access-Control-Allow-Headers',
+        typeof requestedHeaders === 'string' && requestedHeaders.length > 0
+          ? requestedHeaders
+          : 'Authorization, Content-Type, Accept',
+      );
+      reply.header('Access-Control-Max-Age', '600');
+
+      // Chrome manda este header cuando un sitio público llama a localhost.
+      // Sin la respuesta, bloquea la conexión antes de intentarla.
+      if (request.headers['access-control-request-private-network'] === 'true') {
+        reply.header('Access-Control-Allow-Private-Network', 'true');
+      }
+
+      return reply.code(204).send();
     }
 
     const pathname = request.url.split('?')[0] ?? '';
 
-    if (pathname.startsWith('/api/')) {
-      const cookie = request.cookies?.[SESSION_COOKIE];
-
-      if (cookie === undefined || !safeEqual(cookie, options.sessionToken)) {
-        return reply.code(401).send({
-          error: 'Sesión no válida. Abrí la URL que te dio cv-tool al iniciar.',
-        });
-      }
+    if (pathname.startsWith('/api/') && !hasValidCredentials(request, options)) {
+      return reply.code(401).send({
+        error:
+          'Sesión no válida. Abrí la URL que te dio cv-tool al iniciar o pegá el token de conexión en la web.',
+      });
     }
   });
 
@@ -71,16 +104,54 @@ export function registerSecurity(app: FastifyInstance, options: SecurityOptions)
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('Referrer-Policy', 'no-referrer');
     reply.header('X-Frame-Options', 'DENY');
-    reply.header('Cross-Origin-Resource-Policy', 'same-origin');
     reply.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
 
     const pathname = request.url.split('?')[0] ?? '';
+    const origin = request.headers.origin;
+    const corsOrigin = origin !== undefined && allowedOrigins.has(origin) ? origin : null;
+
     if (pathname.startsWith('/api/')) {
       reply.header('Cache-Control', 'no-store');
+      // El frontend público lee estas respuestas desde otro origen.
+      reply.header('Cross-Origin-Resource-Policy', 'cross-origin');
+    } else {
+      reply.header('Cross-Origin-Resource-Policy', 'same-origin');
+    }
+
+    if (corsOrigin !== null) {
+      setCorsHeaders(reply, corsOrigin);
     }
 
     return payload;
   });
+}
+
+function setCorsHeaders(reply: FastifyReply, origin: string): void {
+  reply.header('Access-Control-Allow-Origin', origin);
+  reply.header('Vary', 'Origin');
+}
+
+/**
+ * El frontend público se autentica con un bearer token (las cookies
+ * `SameSite=Strict` no viajan entre orígenes). La app servida por el propio
+ * cv-tool sigue usando la cookie de sesión.
+ */
+function hasValidCredentials(request: FastifyRequest, options: SecurityOptions): boolean {
+  const cookie = request.cookies?.[SESSION_COOKIE];
+
+  if (cookie !== undefined && safeEqual(cookie, options.sessionToken)) {
+    return true;
+  }
+
+  const authorization = request.headers.authorization;
+
+  if (authorization === undefined || !authorization.startsWith('Bearer ')) {
+    return false;
+  }
+
+  const token = authorization.slice('Bearer '.length).trim();
+
+  return token.length > 0 && safeEqual(token, options.pairToken);
 }
 
 export function setSessionCookie(reply: FastifyReply, sessionToken: string): void {

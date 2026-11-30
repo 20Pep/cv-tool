@@ -22,7 +22,7 @@ import {
   type ApplicationStatus as ApplicationStatusType,
   ApplicationsResponse as ApplicationsResponseSchema,
 } from '../../shared/schemas';
-import { apiDelete, apiDownload, apiGet, apiSend } from '../lib/api';
+import { apiDelete, apiDownload, apiDownloadGet, apiGet, apiSend } from '../lib/api';
 
 const STATUS_LABELS: Record<ApplicationStatusType, string> = {
   draft: 'Borrador',
@@ -64,6 +64,7 @@ export function TrackerPage() {
   const [savingNotes, setSavingNotes] = useState(false);
   const [confirmingDeleteId, setConfirmingDeleteId] = useState<number | null>(null);
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [downloadingFile, setDownloadingFile] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -198,6 +199,24 @@ export function TrackerPage() {
     });
   }, [applications, search, statusFilter, dateFilter, fromDate, toDate]);
 
+  const downloadFile = useCallback(async (id: number, kind: 'cv' | 'letter') => {
+    setError(null);
+    setMessage(null);
+    setDownloadingFile(`${id}:${kind}`);
+
+    try {
+      const filename = await apiDownloadGet(
+        `/api/applications/${id}/files/${kind}`,
+        kind === 'cv' ? 'cv-tool-cv.pdf' : 'cv-tool-carta.pdf',
+      );
+      setMessage(`Descargado: ${filename}`);
+    } catch (caught) {
+      setError(messageFor(caught));
+    } finally {
+      setDownloadingFile(null);
+    }
+  }, []);
+
   const exportExcel = async () => {
     setExporting(true);
     setError(null);
@@ -297,22 +316,24 @@ export function TrackerPage() {
           return (
             <div className="flex gap-2">
               {application.cvPath === null ? null : (
-                <a
-                  href={`/api/applications/${application.id}/files/cv`}
-                  download
-                  className="text-xs font-medium text-slate-700 underline decoration-slate-300 underline-offset-2 hover:text-slate-950"
+                <button
+                  type="button"
+                  onClick={() => void downloadFile(application.id, 'cv')}
+                  disabled={downloadingFile !== null}
+                  className="text-xs font-medium text-slate-700 underline decoration-slate-300 underline-offset-2 transition hover:text-slate-950 disabled:cursor-not-allowed disabled:text-slate-400"
                 >
-                  CV
-                </a>
+                  {downloadingFile === `${application.id}:cv` ? 'Bajando…' : 'CV'}
+                </button>
               )}
               {application.letterPath === null ? null : (
-                <a
-                  href={`/api/applications/${application.id}/files/letter`}
-                  download
-                  className="text-xs font-medium text-slate-700 underline decoration-slate-300 underline-offset-2 hover:text-slate-950"
+                <button
+                  type="button"
+                  onClick={() => void downloadFile(application.id, 'letter')}
+                  disabled={downloadingFile !== null}
+                  className="text-xs font-medium text-slate-700 underline decoration-slate-300 underline-offset-2 transition hover:text-slate-950 disabled:cursor-not-allowed disabled:text-slate-400"
                 >
-                  Carta
-                </a>
+                  {downloadingFile === `${application.id}:letter` ? 'Bajando…' : 'Carta'}
+                </button>
               )}
             </div>
           );
@@ -370,6 +391,8 @@ export function TrackerPage() {
       columnHelper,
       confirmingDeleteId,
       deletingId,
+      downloadFile,
+      downloadingFile,
       openDetail,
       removeApplication,
       savingId,

@@ -297,8 +297,9 @@ Después de validar el esquema, comprobar:
 
 ### 9.1 Servidor local
 - Escuchar **solo en `127.0.0.1`**.
-- Validar los headers `Host` y `Origin` en cada request y rechazar lo que no sea el origen esperado (protege contra páginas externas que intenten hablar con el servidor local). CORS desactivado. En desarrollo se permite además el origen de Vite, únicamente con `NODE_ENV=development`.
+- Validar los headers `Host` y `Origin` en cada request y rechazar lo que no sea el origen esperado (protege contra páginas externas que intenten hablar con el servidor local). En desarrollo se permite además el origen de Vite, únicamente con `NODE_ENV=development`.
 - **Token de sesión:** se genera al iniciar. `bin/cv-tool.js` abre el navegador en `http://127.0.0.1:<puerto>/?t=<token>`; el servidor canjea el token por una cookie `HttpOnly; SameSite=Strict` y exige esa cookie en cada llamada a `/api`.
+- **Modo remoto opcional (D-048):** un frontend desplegado en un dominio público puede llamar al servidor local si su origen está en `CVTOOL_ALLOWED_ORIGINS`. En ese caso se responde el preflight CORS (incluido `Access-Control-Allow-Private-Network`) y se acepta un bearer token de vinculación persistido en `data/pair-token` como alternativa a la cookie. Sin token no hay acceso; no se habilita `Access-Control-Allow-Credentials` ni comodines de origen. El servidor sigue escuchando solo en `127.0.0.1`.
 - Cabeceras: `Content-Security-Policy` restrictiva (`default-src 'self'`), `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`.
 - Sanitizar nombres de archivo y evitar *path traversal* en subidas y descargas.
 - Límite de tamaño y de páginas por archivo subido; lista de extensiones permitidas (`pdf`, `docx`, `txt`, `md`).

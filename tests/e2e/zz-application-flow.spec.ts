@@ -275,8 +275,14 @@ test('solo CV: la carta se puede omitir en la vista previa y en el tracker', asy
   await page.getByRole('link', { name: 'Ir al tracker' }).click();
   const firstRow = page.locator('tbody tr').first();
   await expect(firstRow.getByText('Desarrollador .NET Junior')).toBeVisible();
-  await expect(firstRow.getByRole('link', { name: 'CV' })).toBeVisible();
-  await expect(firstRow.getByRole('link', { name: 'Carta' })).toHaveCount(0);
+  await expect(firstRow.getByRole('button', { name: 'CV', exact: true })).toBeVisible();
+  await expect(firstRow.getByRole('button', { name: 'Carta', exact: true })).toHaveCount(0);
+
+  const trackerDownload = page.waitForEvent('download');
+  await firstRow.getByRole('button', { name: 'CV', exact: true }).click();
+  expect((await trackerDownload).suggestedFilename()).toBe(
+    'Ana_Perez_Desarrollador_NET_Junior_CV.pdf',
+  );
 
   const response = await page.request.get('/api/applications');
   expect(response.ok()).toBe(true);

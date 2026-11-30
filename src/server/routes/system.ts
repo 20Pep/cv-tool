@@ -18,6 +18,12 @@ export function registerSystemRoutes(
     isDev: config.isDev,
   }));
 
+  app.get('/api/pairing', async () => ({
+    token: config.pairToken,
+    port: config.port,
+    allowedOrigins: config.allowedOrigins,
+  }));
+
   // Copia consistente de SQLite (incluye WAL) sin frenar la app. Los PDFs no
   // se incluyen: se pueden volver a generar desde la postulación guardada.
   app.get('/api/backup', async (_request, reply) => {
