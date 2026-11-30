@@ -3,6 +3,31 @@ import { expect, test } from '@playwright/test';
 
 const profile = JSON.parse(readFileSync('fixtures/profile.json', 'utf8'));
 
+/**
+ * El dashboard exige que OpenCode esté disponible. El E2E no depende de un
+ * servicio real: la generación ya está mockeada y acá simulamos el proveedor.
+ */
+const mockProviders = {
+  provider: { id: 'opencode', name: 'OpenCode', available: true, version: 'e2e' },
+  models: [
+    {
+      provider: 'opencode-go',
+      model: 'deepseek-v4.1-flash-free',
+      name: 'DeepSeek V4.1 Flash Free',
+      variants: [],
+    },
+  ],
+  current: {
+    provider: 'opencode-go',
+    model: 'deepseek-v4.1-flash-free',
+    fidelity: 'enhanced',
+  },
+};
+
+test.beforeEach(async ({ page }) => {
+  await page.route('**/api/providers', (route) => route.fulfill({ json: mockProviders }));
+});
+
 test('flujo base de la interfaz', async ({ page }) => {
   await page.goto('/?t=e2e-launch');
 

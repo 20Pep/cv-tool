@@ -984,6 +984,40 @@ sin override).
 **Tests:** 200 unitarios + 5 E2E (indicaciones con título explícito, descarga
 `Ana_Perez_Desarrollador_NET_Junior_CV.pdf`, tracker y extracción del título).
 
+## 2026-11-30 - Guardado automático de la oferta
+
+### D-047 - El borrador se guarda al generar y el botón pasa a borrar
+
+**Pedido:** que cv-tool guarde la oferta laboral apenas se llama a la API y que
+el botón de guardar se convierta en uno de borrar, para el caso en que la
+persona no termine enviando el CV.
+
+**Decisión:**
+
+- Al recibir una vista previa válida, el cliente crea la postulación como
+  borrador (`POST /api/applications`) con la oferta, el CV adaptado, la carta
+  (si se incluyó) y los PDFs. Ya no hay un botón de guardar manual.
+- El botón de la vista previa es **“Borrar del tracker”**, con confirmación
+  inline (Borrar → Confirmar borrado / Cancelar). Borra la fila, el historial y
+  los PDFs.
+- Si se regenera, el borrador anterior se reemplaza después de que el nuevo se
+  guardó bien, para no duplicar la misma oferta. Si la persona valida una
+  edición, el borrador también se reemplaza por la versión editada.
+- La confirmación de `stretch` deja de bloquear el guardado. Sigue visible como
+  revisión humana, pero el borrador ya existe; la persona puede confirmar o
+  volver a la versión fiel antes de enviar. Marcar como `sent` sigue siendo una
+  acción explícita en el tracker.
+
+**Por qué:** el pedido prioriza no perder la oferta. Guardar un borrador no es
+“postularse”: el estado sigue en `draft` y la persona puede borrarlo. Se aparta
+parcialmente de la regla “revisar y confirmar antes de guardar” de `AGENTS.md`,
+pero se mantiene la confirmación antes de marcar como enviado y la revisión de
+los ajustes sigue a la vista.
+
+**Tests:** 200 unitarios + 6 E2E. El E2E nuevo verifica que la oferta se guarda
+sola y que el botón la elimina; `/api/providers` se mockea para que la suite no
+dependa de un OpenCode vivo.
+
 ## [VERIFICAR] de PROJECT.md §10.2
 
 | Punto                                          | Resultado                                                                                                                                                                  |

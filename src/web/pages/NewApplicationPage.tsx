@@ -1,12 +1,13 @@
 import { type ChangeEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
-import type { z } from 'zod';
+import { z } from 'zod';
 import { buildCvTextForMatch, exportLetterText } from '../../shared/cvText';
 import { extractKeywords, matchKeywords } from '../../shared/keywords';
 import { extractHeadlineFromInstructions, resolveHeadline } from '../../shared/position';
 import {
   type ApplicationInfo,
   ApplicationResponse as ApplicationResponseSchema,
+  type CoverLetter,
   CoverLetter as CoverLetterSchema,
   type MasterProfile,
   type PreviewApplicationResponse,
@@ -16,10 +17,11 @@ import {
   TailoredCV as TailoredCVSchema,
 } from '../../shared/schemas';
 import { validateCoverLetter, validateTailoredCV } from '../../shared/validate';
-import { apiDownload, apiGet, apiSend, isAbortError } from '../lib/api';
+import { apiDelete, apiDownload, apiGet, apiSend, isAbortError } from '../lib/api';
 
 const OFFER_DRAFT_KEY = 'cv-tool:offer-draft';
 const COVER_LETTER_PREF_KEY = 'cv-tool:include-cover-letter';
+const OkResponseSchema = z.object({ ok: z.boolean() });
 
 function readOfferDraft(): string {
   try {
@@ -69,7 +71,10 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
   const [loadingProfile, setLoadingProfile] = useState(initialProfile === undefined);
   const [generating, setGenerating] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
   const [saved, setSaved] = useState<ApplicationInfo | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [downloading, setDownloading] = useState<'cv' | 'letter' | null>(null);
   const [copied, setCopied] = useState(false);
   const [confirmedStretches, setConfirmedStretches] = useState<Set<string>>(new Set());
@@ -78,6 +83,14 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const generationAbort = useRef<AbortController | null>(null);
+  const savedRef = useRef<ApplicationInfo | null>(null);
+
+  // Mantiene el estado y la referencia sincronizados: la referencia permite
+  // leer la postulación guardada desde callbacks sin depender del render.
+  const rememberSaved = useCallback((application: ApplicationInfo | null) => {
+    savedRef.current = application;
+    setSaved(application);
+  }, []);
 
   const loadProfile = useCallback(async () => {
     setLoadingProfile(true);
@@ -127,15 +140,74 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
     return () => window.clearInterval(timer);
   }, [generating]);
 
+  /**
+   * Guarda la postulación en el tracker apenas hay una vista previa válida.
+   * La oferta deja de depender de que la persona se acuerde de guardar: si no
+   * la va a enviar, el botón de borrar la quita del tracker.
+   */
+  const persistDraft = useCallback(
+    async (
+      cv: TailoredCV,
+      coverLetter: CoverLetter | undefined,
+      previous: ApplicationInfo | null,
+      successMessage: string | null,
+      jobText: string,
+    ) => {
+      setSaving(true);
+      setSaveFailed(false);
+      setError(null);
+      setMessage('Guardando la postulación en el tracker…');
+
+      try {
+        const result = await apiSend(
+          '/api/applications',
+          'POST',
+          {
+            jobText,
+            tailoredCv: cv,
+            ...(coverLetter === undefined ? {} : { coverLetter }),
+          },
+          ApplicationResponseSchema,
+        );
+
+        rememberSaved(result.application);
+        setConfirmingDelete(false);
+        writeOfferDraft('');
+
+        // Al regenerar, el borrador anterior se reemplaza para no duplicar
+        // postulaciones de la misma oferta. Se borra antes de avisar que todo
+        // terminó, así el tracker nunca muestra un duplicado momentáneo.
+        if (previous !== null && previous.id !== result.application.id) {
+          await apiDelete(`/api/applications/${previous.id}`, OkResponseSchema).catch(
+            () => undefined,
+          );
+        }
+
+        setMessage(successMessage);
+      } catch (caught) {
+        setSaveFailed(true);
+        setMessage(null);
+        setError(
+          `La vista previa se generó, pero no pude guardarla en el tracker. ${messageFor(caught)}`,
+        );
+      } finally {
+        setSaving(false);
+      }
+    },
+    [rememberSaved],
+  );
+
   const generate = async () => {
     generationAbort.current?.abort();
     const controller = new AbortController();
     generationAbort.current = controller;
     const cleanInstructions = instructions.trim();
+    const generationOfferText = offerText;
+    const previousSaved = savedRef.current;
 
     setGenerating(true);
     setRetryable(false);
-    setSaved(null);
+    setConfirmingDelete(false);
     setError(null);
     setMessage(null);
 
@@ -144,7 +216,7 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
         '/api/applications/preview',
         'POST',
         {
-          offerText,
+          offerText: generationOfferText,
           includeCoverLetter,
           ...(cleanInstructions.length === 0 ? {} : { instructions: cleanInstructions }),
         },
@@ -174,10 +246,15 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
         result.coverLetter === undefined ? '' : JSON.stringify(result.coverLetter, null, 2),
       );
       setConfirmedStretches(new Set());
-      setMessage(
-        result.coverLetter === undefined
-          ? 'Vista previa del CV generada. Revisá el CV y las keywords.'
-          : 'Vista previa generada. Revisá el CV, la carta y las keywords.',
+
+      // La oferta queda guardada en el tracker sin un paso manual extra.
+      // Si la persona desmarcó la carta, el borrador tampoco la guarda.
+      await persistDraft(
+        nextCv,
+        includeCoverLetter ? result.coverLetter : undefined,
+        previousSaved,
+        null,
+        generationOfferText,
       );
     } catch (caught) {
       // Si ya arrancó otra generación, este resultado quedó viejo.
@@ -262,22 +339,36 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
 
     // Recalcula keywords y match % con el mismo código que usa el servidor.
     const matches = recomputeMatches(profile, offerText, cv.data);
+    const nextCv: TailoredCV = {
+      ...cv.data,
+      keywordsUsed: matches.real.matched,
+      keywordsMissing: matches.real.missing,
+    };
 
     setPreview({
-      tailoredCv: {
-        ...cv.data,
-        keywordsUsed: matches.real.matched,
-        keywordsMissing: matches.real.missing,
-      },
+      tailoredCv: nextCv,
       ...(editedLetter === undefined ? {} : { coverLetter: editedLetter }),
       keywords: { ...matches.real, matchPctWithAdjacent: matches.withAdjacent.matchPct },
       suggestedCompany: preview.suggestedCompany,
       suggestedPosition: preview.suggestedPosition,
     });
     setError(null);
-    setMessage(
-      `Edición validada. Match real: ${matches.real.matchPct}% (${matches.real.missing.length} keywords faltantes).`,
-    );
+
+    const validatedMessage = `Edición validada. Match real: ${matches.real.matchPct}% (${matches.real.missing.length} keywords faltantes).`;
+
+    // La postulación ya está guardada: si había una, se reemplaza por la
+    // versión editada para que el tracker y los PDFs no queden desfasados.
+    if (savedRef.current !== null) {
+      void persistDraft(
+        nextCv,
+        editedLetter,
+        savedRef.current,
+        `${validatedMessage} Guardada en el tracker.`,
+        offerText,
+      );
+    } else {
+      setMessage(validatedMessage);
+    }
   };
 
   /** PDF generado al momento, sin guardar la postulación en el tracker. */
@@ -401,48 +492,43 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
           0,
         );
 
-  const saveApplication = async () => {
-    if (preview === null) {
+  const removeSaved = async () => {
+    const current = savedRef.current;
+
+    if (current === null) {
       return;
     }
 
-    if (pendingStretchCount > 0) {
-      setError(
-        'Tenés ajustes marcados sin confirmar. Confirmalos o volvé a la versión fiel antes de guardar.',
-      );
-      return;
-    }
-
-    const coverLetter = includeCoverLetter ? preview.coverLetter : undefined;
-
-    setSaving(true);
+    setDeleting(true);
     setError(null);
     setMessage(null);
 
     try {
-      const result = await apiSend(
-        '/api/applications',
-        'POST',
-        {
-          jobText: offerText,
-          tailoredCv: preview.tailoredCv,
-          ...(coverLetter === undefined ? {} : { coverLetter }),
-        },
-        ApplicationResponseSchema,
-      );
-
-      setSaved(result.application);
+      await apiDelete(`/api/applications/${current.id}`, OkResponseSchema);
+      rememberSaved(null);
+      setConfirmingDelete(false);
       setMessage(
-        coverLetter === undefined
-          ? 'Postulación guardada como borrador. El PDF del CV está listo.'
-          : 'Postulación guardada como borrador. Los PDFs están listos.',
+        `Postulación #${current.id} borrada del tracker. La oferta sigue en pantalla por si querés generarla de nuevo.`,
       );
-      writeOfferDraft('');
     } catch (caught) {
       setError(messageFor(caught));
     } finally {
-      setSaving(false);
+      setDeleting(false);
     }
+  };
+
+  const retrySave = () => {
+    if (preview === null) {
+      return;
+    }
+
+    void persistDraft(
+      preview.tailoredCv,
+      includeCoverLetter ? preview.coverLetter : undefined,
+      null,
+      null,
+      offerText,
+    );
   };
 
   const canGenerate =
@@ -462,7 +548,8 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
         </h1>
         <p className="mt-3 max-w-2xl text-base leading-7 text-slate-600">
           Pegá la oferta completa en la caja de abajo. cv-tool usa tu perfil para generar el CV y,
-          si querés, la carta. También calcula las keywords y te deja revisar todo antes de guardar.
+          si querés, la carta. La oferta queda guardada en el tracker apenas se genera la vista
+          previa, y podés borrarla si al final no la vas a enviar.
         </p>
       </header>
 
@@ -518,7 +605,7 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
                 onChange={(event: ChangeEvent<HTMLTextAreaElement>) =>
                   setInstructions(event.target.value)
                 }
-                disabled={generating || saved !== null}
+                disabled={generating}
                 maxLength={500}
                 rows={3}
                 placeholder={
@@ -537,7 +624,7 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
               <input
                 type="checkbox"
                 checked={includeCoverLetter}
-                disabled={generating || saved !== null}
+                disabled={generating}
                 onChange={(event: ChangeEvent<HTMLInputElement>) => {
                   const next = event.target.checked;
                   setIncludeCoverLetter(next);
@@ -820,19 +907,16 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
               <section className="rounded-2xl border border-emerald-200 bg-emerald-50 p-6 shadow-sm">
                 <h2 className="text-lg font-semibold">¿Te sirve este CV?</h2>
                 <p className="mt-1 text-sm text-emerald-900">
-                  {showLetter
-                    ? 'Descargá el CV, copiá la carta o guardá la postulación en el tracker.'
-                    : 'Descargá el CV o guardalo en el tracker.'}{' '}
-                  {showLetter
-                    ? 'Los PDFs se generan al momento y descargás sin guardar nada.'
-                    : 'El PDF se genera al momento y lo descargás sin guardar nada.'}
+                  La postulación ya se guardó como borrador en el tracker al generar la vista
+                  previa. Descargá los PDFs o copiá la carta cuando quieras; si al final no la vas a
+                  enviar, borrala desde acá.
                 </p>
                 <div className="mt-4 flex flex-wrap gap-3">
                   <button
                     type="button"
                     onClick={() => void downloadPdf('cv')}
                     disabled={downloading !== null}
-                    title="Descarga el PDF del CV ahora mismo, sin guardar la postulación en el tracker."
+                    title="Descarga el PDF del CV con la versión que ves en la vista previa."
                     className="inline-flex items-center gap-2 rounded-lg bg-emerald-800 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-emerald-900 disabled:cursor-not-allowed disabled:bg-emerald-300"
                   >
                     {downloading === 'cv' ? (
@@ -848,7 +932,7 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
                         type="button"
                         onClick={() => void downloadPdf('letter')}
                         disabled={downloading !== null}
-                        title="Descarga el PDF de la carta de presentación, sin guardar la postulación."
+                        title="Descarga el PDF de la carta de presentación."
                         className="inline-flex items-center gap-2 rounded-lg border border-emerald-300 bg-white px-4 py-2.5 text-sm font-medium text-emerald-800 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
                       >
                         {downloading === 'letter' ? (
@@ -869,41 +953,75 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
                       </button>
                     </>
                   ) : null}
-                  <button
-                    type="button"
-                    onClick={() => void saveApplication()}
-                    disabled={saving || saved !== null || pendingStretchCount > 0}
-                    title={
-                      showLetter
-                        ? 'Guarda la postulación como borrador, genera los PDFs y la agrega al tracker.'
-                        : 'Guarda la postulación como borrador, genera el PDF del CV y la agrega al tracker.'
-                    }
-                    className="inline-flex items-center gap-2 rounded-lg border border-emerald-300 bg-white px-4 py-2.5 text-sm font-medium text-emerald-800 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
-                  >
-                    {saving ? (
+                  {saving ? (
+                    <button
+                      type="button"
+                      disabled
+                      className="inline-flex items-center gap-2 rounded-lg border border-emerald-300 bg-white px-4 py-2.5 text-sm font-medium text-emerald-800 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
+                    >
                       <IconSpinner className="h-4 w-4" />
-                    ) : (
+                      Guardando en el tracker…
+                    </button>
+                  ) : saved === null && saveFailed ? (
+                    <button
+                      type="button"
+                      onClick={retrySave}
+                      title="Vuelve a intentar guardar esta postulación en el tracker."
+                      className="inline-flex items-center gap-2 rounded-lg border border-amber-300 bg-white px-4 py-2.5 text-sm font-medium text-amber-900 transition hover:bg-amber-100"
+                    >
                       <IconSave className="h-4 w-4" />
-                    )}
-                    {saving
-                      ? 'Guardando…'
-                      : saved !== null
-                        ? 'Guardada ✓'
-                        : 'Guardar en el tracker'}
-                  </button>
+                      Reintentar guardado
+                    </button>
+                  ) : saved === null ? null : confirmingDelete ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => void removeSaved()}
+                        disabled={deleting}
+                        className="inline-flex items-center gap-2 rounded-lg bg-rose-600 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-rose-700 disabled:cursor-not-allowed disabled:bg-rose-300"
+                      >
+                        {deleting ? (
+                          <IconSpinner className="h-4 w-4" />
+                        ) : (
+                          <IconTrash className="h-4 w-4" />
+                        )}
+                        {deleting ? 'Borrando…' : 'Confirmar borrado'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmingDelete(false)}
+                        className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+                      >
+                        Cancelar
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmingDelete(true)}
+                      title="Quita esta postulación del tracker y borra sus PDFs. La oferta sigue en pantalla."
+                      className="inline-flex items-center gap-2 rounded-lg border border-rose-300 bg-white px-4 py-2.5 text-sm font-medium text-rose-700 transition hover:bg-rose-50"
+                    >
+                      <IconTrash className="h-4 w-4" />
+                      Borrar del tracker
+                    </button>
+                  )}
                 </div>
 
                 {pendingStretchCount > 0 ? (
                   <p className="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
                     Tenés {pendingStretchCount}{' '}
                     {pendingStretchCount === 1 ? 'ajuste marcado' : 'ajustes marcados'} sin
-                    confirmar. Confirmalos o volvé a la versión fiel antes de guardar en el tracker.
+                    confirmar. La postulación ya quedó guardada como borrador; revisalos antes de
+                    enviar el CV.
                   </p>
                 ) : null}
 
                 {saved === null ? null : (
                   <div className="mt-5 flex flex-wrap items-center gap-3 rounded-xl border border-emerald-200 bg-white p-4 text-sm text-emerald-900">
-                    <p className="font-medium">Postulación #{saved.id} guardada como borrador.</p>
+                    <p className="font-medium">
+                      Postulación #{saved.id} guardada como borrador automáticamente.
+                    </p>
                     <Link
                       to="/tracker"
                       className="ml-auto rounded-lg border border-emerald-300 px-3 py-1.5 text-xs font-medium text-emerald-800 transition hover:bg-emerald-100"
@@ -930,10 +1048,10 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
               ) : null}
 
               <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-                <h2 className="text-lg font-semibold">Editar antes de guardar</h2>
+                <h2 className="text-lg font-semibold">Editar el CV y la carta</h2>
                 <p className="mt-1 text-sm text-slate-600">
-                  Por ahora la edición es JSON. Usá <strong>Validar edición</strong> antes de
-                  guardar la postulación.
+                  Por ahora la edición es JSON. Usá <strong>Validar edición</strong> para actualizar
+                  la postulación que ya está guardada en el tracker.
                 </p>
 
                 <div className={`mt-4 grid gap-5 ${showLetter ? 'lg:grid-cols-2' : ''}`}>
@@ -966,7 +1084,8 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
                 <button
                   type="button"
                   onClick={validateEdits}
-                  className="mt-4 rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50"
+                  disabled={saving}
+                  className="mt-4 rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
                 >
                   Validar edición
                 </button>
@@ -1114,6 +1233,26 @@ function IconSave({ className = '' }: { className?: string }) {
       <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
       <polyline points="17 21 17 13 7 13 7 21" />
       <polyline points="7 3 7 8 15 8" />
+    </svg>
+  );
+}
+
+function IconTrash({ className = '' }: { className?: string }) {
+  return (
+    <svg
+      className={className}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <polyline points="3 6 5 6 21 6" />
+      <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+      <path d="M10 11v6M14 11v6" />
+      <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
     </svg>
   );
 }

@@ -1,5 +1,24 @@
 # Progreso
 
+## Guardado automático de la oferta (2026-11-30)
+
+- [x] Al generar la vista previa, la postulación se guarda sola como borrador
+      en el tracker (con sus PDFs), sin un paso manual.
+- [x] El botón junto a las descargas ya no dice “Guardar en el tracker”: ahora
+      es **“Borrar del tracker”**, con confirmación inline. Sirve para el caso
+      en que la persona no termina enviando el CV.
+- [x] Si se regenera la vista previa, el borrador anterior se reemplaza para no
+      duplicar la misma oferta. Al validar una edición, el borrador guardado se
+      actualiza con la versión editada.
+- [x] La confirmación de ajustes (`stretch`) sigue visible como revisión
+      humana, pero ya no bloquea el guardado: el borrador existe y se puede
+      confirmar o volver a la versión fiel después.
+- [x] 200 tests + 6 E2E pasan. El E2E nuevo verifica el guardado automático y
+      el borrado; `/api/providers` se mockea para no depender de un OpenCode
+      vivo.
+- [ ] El deploy público sigue pendiente y requiere una decisión de seguridad
+      (ver `docs/decisions.md`).
+
 ## Indicaciones para la IA (2026-11-16)
 
 - [x] Campo **“Indicaciones para la IA (opcional)”** (texto libre, 500

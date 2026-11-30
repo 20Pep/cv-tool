@@ -8,6 +8,31 @@ const profile = JSON.parse(readFileSync('fixtures/profile.json', 'utf8'));
 const offer = readFileSync('fixtures/offers/analista-ia-es.md', 'utf8');
 
 /**
+ * El dashboard exige que OpenCode esté disponible. El E2E no depende de un
+ * servicio real: la generación ya está mockeada y acá simulamos el proveedor.
+ */
+const mockProviders = {
+  provider: { id: 'opencode', name: 'OpenCode', available: true, version: 'e2e' },
+  models: [
+    {
+      provider: 'opencode-go',
+      model: 'deepseek-v4.1-flash-free',
+      name: 'DeepSeek V4.1 Flash Free',
+      variants: [],
+    },
+  ],
+  current: {
+    provider: 'opencode-go',
+    model: 'deepseek-v4.1-flash-free',
+    fidelity: 'enhanced',
+  },
+};
+
+test.beforeEach(async ({ page }) => {
+  await page.route('**/api/providers', (route) => route.fulfill({ json: mockProviders }));
+});
+
+/**
  * Reproduce el flujo completo de una postulación. La IA se simula interceptando
  * `/api/applications/preview`: el resto (validación, PDFs, tracker, descargas)
  * corre de verdad contra el servidor, que no necesita IA para eso.
@@ -45,13 +70,17 @@ test('flujo de postulación: previsualizar, editar, validar y descargar', async 
   await expect(page.getByRole('heading', { name: 'Vista previa del CV' })).toBeVisible();
   await expect(page.getByText('Analista de Datos con orientación a IA ·')).toBeVisible();
 
-  // El ajuste amarillo aparece marcado y bloquea el guardado hasta confirmarlo.
+  // La oferta se guarda sola en el tracker y el botón de guardar pasa a borrar.
+  await expect(
+    page.getByText(/Postulación #\d+ guardada como borrador automáticamente\./),
+  ).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Borrar del tracker' })).toBeVisible();
+
+  // El ajuste amarillo aparece marcado; confirmarlo sigue siendo la revisión humana.
   await expect(page.getByText(/Ajuste de cifra:/)).toBeVisible();
   await expect(page.getByText(/con afines/)).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Guardar en el tracker' })).toBeDisabled();
   await page.getByRole('button', { name: 'Confirmar ajuste' }).first().click();
   await expect(page.getByText('Confirmado ✓')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Guardar en el tracker' })).toBeEnabled();
 
   // Edición con una skill que no existe en el perfil: la UI debe rechazarla con
   // el mensaje específico antes de que el guardado falle en el servidor.
@@ -69,8 +98,7 @@ test('flujo de postulación: previsualizar, editar, validar y descargar', async 
   await page.getByRole('button', { name: 'Validar edición' }).click();
   await expect(page.getByText(/Edición validada\. Match real: \d+%/)).toBeVisible();
 
-  // Descarga el CV ANTES de guardar: se genera al momento y no debe quedar
-  // ninguna postulación en el tracker por esta acción.
+  // Descarga el CV: se genera al momento con la versión de la vista previa.
   const earlyDownload = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Descargar CV', exact: true }).click();
   expect((await earlyDownload).suggestedFilename()).toBe(
@@ -90,12 +118,8 @@ test('flujo de postulación: previsualizar, editar, validar y descargar', async 
   expect(clipboard).toContain('Les escribo porque la búsqueda de Analista de Datos');
   expect(clipboard).toContain('Saludos, Ana Pérez');
 
-  await page.getByRole('button', { name: 'Guardar en el tracker' }).click();
-  await expect(page.getByText(/Postulación #\d+ guardada como borrador\./)).toBeVisible();
-
-  // Después de guardar no se repiten las descargas: solo el acceso al tracker.
+  // El borrador ya existe y el acceso al tracker está a mano.
   await expect(page.getByRole('link', { name: 'Ir al tracker' })).toBeVisible();
-  await expect(page.getByRole('link', { name: /Descargar/ })).toHaveCount(0);
 
   await page.getByRole('link', { name: 'Ir al tracker' }).click();
   await expect(page.getByRole('heading', { name: 'Tracker', level: 1 })).toBeVisible();
@@ -163,6 +187,49 @@ test('generación: cancelar conserva la oferta para reintentar', async ({ page }
   );
 });
 
+test('generación: guarda la oferta sola y el botón la borra del tracker', async ({ page }) => {
+  await page.context().addCookies([
+    {
+      name: 'cvtool_session',
+      value: 'e2e-session',
+      domain: '127.0.0.1',
+      path: '/',
+    },
+  ]);
+
+  await page.goto('/');
+  const savedProfile = await page.request.put('/api/profile', { data: { profile } });
+  expect(savedProfile.ok()).toBe(true);
+
+  const preview = buildMockPreview();
+  await page.route('**/api/applications/preview', (route) => route.fulfill({ json: preview }));
+
+  await page.reload();
+  await page.getByPlaceholder(/Pegá acá el texto completo de la oferta/).fill(offer);
+  await page.getByRole('button', { name: 'Generar vista previa' }).click();
+
+  // Sin un paso manual: la postulación queda como borrador en el tracker.
+  await expect(
+    page.getByText(/Postulación #\d+ guardada como borrador automáticamente\./),
+  ).toBeVisible();
+
+  const before = await page.request.get('/api/applications');
+  expect(before.ok()).toBe(true);
+  const beforeCount = ((await before.json()) as { applications: unknown[] }).applications.length;
+  expect(beforeCount).toBeGreaterThan(0);
+
+  // Si no la va a enviar, el botón la quita del tracker y borra sus PDFs.
+  await page.getByRole('button', { name: 'Borrar del tracker' }).click();
+  await page.getByRole('button', { name: 'Confirmar borrado' }).click();
+  await expect(page.getByText(/borrada del tracker/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Borrar del tracker' })).toHaveCount(0);
+
+  const after = await page.request.get('/api/applications');
+  expect(after.ok()).toBe(true);
+  const afterCount = ((await after.json()) as { applications: unknown[] }).applications.length;
+  expect(afterCount).toBe(beforeCount - 1);
+});
+
 test('solo CV: la carta se puede omitir en la vista previa y en el tracker', async ({ page }) => {
   await page.context().addCookies([
     {
@@ -201,9 +268,9 @@ test('solo CV: la carta se puede omitir en la vista previa y en el tracker', asy
   expect((await download).suggestedFilename()).toBe('Ana_Perez_Desarrollador_NET_Junior_CV.pdf');
 
   await page.getByRole('button', { name: 'Confirmar ajuste' }).first().click();
-  await page.getByRole('button', { name: 'Guardar en el tracker' }).click();
-  await expect(page.getByText(/Postulación #\d+ guardada como borrador\./)).toBeVisible();
-  await expect(page.getByText('El PDF del CV está listo.')).toBeVisible();
+  await expect(
+    page.getByText(/Postulación #\d+ guardada como borrador automáticamente\./),
+  ).toBeVisible();
 
   await page.getByRole('link', { name: 'Ir al tracker' }).click();
   const firstRow = page.locator('tbody tr').first();
