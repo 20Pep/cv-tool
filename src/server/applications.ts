@@ -21,7 +21,7 @@ export interface CreateApplicationInput {
   jobText: string;
   matchPct: number;
   missingKeywords: string[];
-  cvPath: string;
+  cvPath: string | null;
   letterPath: string | null;
   tailoredJson: string;
 }

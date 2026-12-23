@@ -13,6 +13,8 @@ export interface AppConfig {
   dbPath: string;
   uploadsDir: string;
   outputsDir: string;
+  /** Perfiles de Chrome dedicados por portal (sesión opcional iniciada a mano). */
+  browserProfilesDir: string;
   migrationsDir: string;
   webDistDir: string;
   webUrl: string;
@@ -31,6 +33,8 @@ export interface AppConfig {
    * `data/pair-token`. Nunca viaja al frontend salvo que la persona lo pida.
    */
   pairToken: string;
+  /** Ejecuta la búsqueda de ofertas al iniciar si pasaron más de 24 h. */
+  autoSearch: boolean;
 }
 
 export type ConfigOverrides = Partial<AppConfig>;
@@ -58,6 +62,7 @@ export function loadConfig(overrides: ConfigOverrides = {}): AppConfig {
     dbPath: overrides.dbPath ?? path.join(dataDir, 'cv.sqlite'),
     uploadsDir: overrides.uploadsDir ?? path.join(dataDir, 'uploads'),
     outputsDir: overrides.outputsDir ?? path.join(dataDir, 'outputs'),
+    browserProfilesDir: overrides.browserProfilesDir ?? path.join(dataDir, 'browser-profiles'),
     migrationsDir: overrides.migrationsDir ?? path.join(PACKAGE_ROOT, 'migrations'),
     webDistDir: overrides.webDistDir ?? path.join(PACKAGE_ROOT, 'dist', 'web'),
     webUrl: overrides.webUrl ?? (isDev ? `http://127.0.0.1:${vitePort}/` : '/'),
@@ -72,6 +77,7 @@ export function loadConfig(overrides: ConfigOverrides = {}): AppConfig {
       randomBytes(32).toString('base64url'),
     allowedOrigins,
     pairToken: overrides.pairToken ?? loadPairToken(dataDir, process.env.CVTOOL_PAIR_TOKEN),
+    autoSearch: overrides.autoSearch ?? process.env.CVTOOL_NO_AUTO_SEARCH !== '1',
   };
 }
 

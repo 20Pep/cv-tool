@@ -17,7 +17,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'node bin/cv-tool.js',
+    command: 'node scripts/e2e-server.mjs',
     url: 'http://127.0.0.1:3200/api/health',
     reuseExistingServer: false,
     timeout: 30_000,
@@ -27,6 +27,7 @@ export default defineConfig({
       CVTOOL_SESSION_TOKEN: 'e2e-session',
       CVTOOL_DATA_DIR: '.e2e-data',
       CVTOOL_NO_OPEN: '1',
+      CVTOOL_NO_AUTO_SEARCH: '1',
     },
   },
 });

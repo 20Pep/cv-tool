@@ -52,6 +52,9 @@ export function Layout() {
             <NavLink to="/perfil" className={navClass}>
               Perfil
             </NavLink>
+            <NavLink to="/ofertas" className={navClass}>
+              Ofertas
+            </NavLink>
             <NavLink to="/postulaciones/nueva" className={navClass}>
               Nueva
             </NavLink>

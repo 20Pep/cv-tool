@@ -1,5 +1,5 @@
 import { type ChangeEvent, useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { z } from 'zod';
 import { buildCvTextForMatch, exportLetterText } from '../../shared/cvText';
 import { extractKeywords, matchKeywords } from '../../shared/keywords';
@@ -7,14 +7,18 @@ import { extractHeadlineFromInstructions, resolveHeadline } from '../../shared/p
 import {
   type ApplicationInfo,
   ApplicationResponse as ApplicationResponseSchema,
+  ApplicationsResponse as ApplicationsResponseSchema,
   type CoverLetter,
   CoverLetter as CoverLetterSchema,
+  type JobOfferDetail,
+  JobOfferResponse as JobOfferResponseSchema,
   type MasterProfile,
   type PreviewApplicationResponse,
   PreviewApplicationResponse as PreviewApplicationResponseSchema,
   ProfileResponse as ProfileResponseSchema,
   type TailoredCV,
   TailoredCV as TailoredCVSchema,
+  UpdateJobOfferResponse as UpdateJobOfferResponseSchema,
 } from '../../shared/schemas';
 import { validateCoverLetter, validateTailoredCV } from '../../shared/validate';
 import { apiDelete, apiDownload, apiGet, apiSend, isAbortError } from '../lib/api';
@@ -61,8 +65,12 @@ function writeIncludeCoverLetter(value: boolean): void {
 }
 
 export function NewApplicationPage({ initialProfile }: { initialProfile?: MasterProfile } = {}) {
+  const [searchParams] = useSearchParams();
+  const offerIdParam = searchParams.get('offerId');
   const [profile, setProfile] = useState<MasterProfile | null>(initialProfile ?? null);
   const [offerText, setOfferText] = useState(readOfferDraft);
+  const [offerMeta, setOfferMeta] = useState<JobOfferDetail | null>(null);
+  const [loadingOffer, setLoadingOffer] = useState(false);
   const [includeCoverLetter, setIncludeCoverLetter] = useState(readIncludeCoverLetter);
   const [instructions, setInstructions] = useState('');
   const [preview, setPreview] = useState<PreviewApplicationResponse | null>(null);
@@ -112,8 +120,76 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
     }
   }, [initialProfile, loadProfile]);
 
-  // La oferta pegada sobrevive a un recargado de la página: si algo falla o
-  // cancelás, no hay que volver a buscarla y pegarla.
+  useEffect(() => {
+    if (initialProfile === undefined) {
+      void loadProfile();
+    }
+  }, [initialProfile, loadProfile]);
+
+  // Si se entra desde la lista de ofertas, precargamos la oferta completa.
+  useEffect(() => {
+    if (offerIdParam === null) {
+      return;
+    }
+
+    const offerId = Number(offerIdParam);
+    if (!Number.isInteger(offerId) || offerId <= 0) {
+      return;
+    }
+
+    let cancelled = false;
+    setLoadingOffer(true);
+    setError(null);
+
+    void Promise.all([
+      apiGet(`/api/offers/${offerId}`, JobOfferResponseSchema),
+      apiGet('/api/applications', ApplicationsResponseSchema).catch(() => ({ applications: [] })),
+    ])
+      .then(([response, applicationsResponse]) => {
+        if (cancelled) {
+          return;
+        }
+
+        const offer = response.offer;
+        const existing = applicationsResponse.applications.find(
+          (application) => application.url === offer.url,
+        );
+
+        if (existing !== undefined) {
+          rememberSaved(existing);
+        }
+
+        const header = [
+          `Puesto: ${offer.title}`,
+          offer.company.length > 0 ? `Empresa: ${offer.company}` : '',
+          offer.location.length > 0 ? `Ubicación: ${offer.location}` : '',
+          offer.postedText === null || offer.postedText.length === 0
+            ? ''
+            : `Publicada: ${offer.postedText}`,
+        ]
+          .filter((line) => line.length > 0)
+          .join('\n');
+        const composed = `${header}\n\n${offer.description}`.trim();
+
+        setOfferText(composed);
+        setOfferMeta(offer);
+        writeOfferDraft(composed);
+      })
+      .catch((caught) => {
+        if (!cancelled) {
+          setError(`No pude cargar la oferta desde la lista. ${messageFor(caught)}`);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) {
+          setLoadingOffer(false);
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [offerIdParam, rememberSaved]);
   useEffect(() => {
     writeOfferDraft(offerText);
   }, [offerText]);
@@ -166,6 +242,13 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
             jobText,
             tailoredCv: cv,
             ...(coverLetter === undefined ? {} : { coverLetter }),
+            ...(offerMeta === null
+              ? {}
+              : {
+                  url: offerMeta.url,
+                  company: offerMeta.company,
+                  position: offerMeta.title,
+                }),
           },
           ApplicationResponseSchema,
         );
@@ -173,6 +256,15 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
         rememberSaved(result.application);
         setConfirmingDelete(false);
         writeOfferDraft('');
+
+        if (offerMeta !== null) {
+          void apiSend(
+            `/api/offers/${offerMeta.id}`,
+            'PATCH',
+            { status: 'saved' },
+            UpdateJobOfferResponseSchema,
+          ).catch(() => undefined);
+        }
 
         // Al regenerar, el borrador anterior se reemplaza para no duplicar
         // postulaciones de la misma oferta. Se borra antes de avisar que todo
@@ -194,7 +286,7 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
         setSaving(false);
       }
     },
-    [rememberSaved],
+    [rememberSaved, offerMeta],
   );
 
   const generate = async () => {
@@ -532,7 +624,11 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
   };
 
   const canGenerate =
-    profile !== null && offerText.trim().length >= 50 && !generating && !loadingProfile;
+    profile !== null &&
+    offerText.trim().length >= 50 &&
+    !generating &&
+    !loadingProfile &&
+    !loadingOffer;
   const showLetter = preview !== null && includeCoverLetter && preview.coverLetter !== undefined;
   const missingRequestedLetter =
     preview !== null && includeCoverLetter && preview.coverLetter === undefined;
@@ -553,9 +649,27 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
         </p>
       </header>
 
-      {loadingProfile ? (
+      {loadingProfile || loadingOffer ? (
         <p className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-600 shadow-sm">
-          Cargando tu perfil…
+          {loadingOffer ? 'Cargando la oferta desde la lista…' : 'Cargando tu perfil…'}
+        </p>
+      ) : null}
+
+      {!loadingProfile && offerMeta !== null ? (
+        <p className="mb-6 rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-600">
+          Oferta importada desde la lista:{' '}
+          <a
+            href={offerMeta.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-medium text-slate-900 underline decoration-slate-300 underline-offset-2"
+          >
+            {offerMeta.title}
+          </a>{' '}
+          · {offerMeta.company || 'Empresa no indicada'} ·{' '}
+          <Link to="/ofertas" className="font-medium text-slate-900 underline">
+            Volver a Ofertas
+          </Link>
         </p>
       ) : null}
 

@@ -15,7 +15,7 @@ Este proyecto es **cv-tool**: una app local-first que adapta CVs y cartas de pre
 
 ## Stack (resumen; el detalle está en `PROJECT.md`)
 
-Node ≥ 24 · TypeScript estricto · Fastify · React + Vite + Tailwind + shadcn/ui · SQLite con `better-sqlite3` · Zod · Vitest · Biome · `@react-pdf/renderer` · `unpdf` · `mammoth` · `exceljs`.
+Node ≥ 24 · TypeScript estricto · Fastify · React + Vite + Tailwind + shadcn/ui · SQLite con `better-sqlite3` · Zod · Vitest · Biome · `@react-pdf/renderer` · `unpdf` · `mammoth` · `exceljs` · `playwright-core` (búsqueda de ofertas, D-049).
 
 **No agregues dependencias fuera de esta lista sin justificarlo** en `docs/decisions.md` (qué problema resuelve, por qué no alcanza lo que ya hay, tamaño y mantenimiento). Preferí lo que ya está en Node o en el stack. La lista completa y válida es la de `PROJECT.md` §4; las primitivas que trae shadcn/ui (Radix, CVA, `clsx`, `tailwind-merge`, `lucide-react`) se consideran parte de esa elección y se justifican una sola vez.
 
@@ -39,16 +39,17 @@ En el Paso 0 se crean `prototype`, `typecheck`, `lint` y `test` (el prototipo lo
 - **La IA no inventa.** Ninguna salida que no pase `validate.ts` se guarda ni se muestra como resultado. Todo bullet adaptado referencia su `sourceBulletId`. La validación cubre ids, skills y cifras; las afirmaciones sin cifras en el resumen y la carta requieren revisión humana (ver `docs/decisions.md`, D-007).
 - **El formato lo controla el código.** La IA devuelve JSON; el PDF sale de la plantilla fija.
 - **Keywords y match % se calculan sin IA.**
-- **La app nunca postula ni busca ofertas por su cuenta.**
-- La persona revisa y confirma antes de guardar o marcar como enviado.
+- **La app no postula por su cuenta.** Puede **buscar ofertas** en Computrabajo, LinkedIn e Indeed solo con acción explícita de la persona o la rutina diaria local (desactivable con `CVTOOL_NO_AUTO_SEARCH=1`), sin resolver captchas y sobre páginas públicas. Por defecto consulta como visitante; opcionalmente puede usar un **perfil de Chrome dedicado con inicio de sesión manual** (D-050) o el **perfil personal de Chrome** (D-051), nunca contraseñas. Si un portal bloquea, se muestra el error y el link de búsqueda manual. Ver D-049, D-050 y D-051.
+- La persona revisa y confirma antes de guardar o marcar como enviado; las ofertas encontradas se listan para revisar, descartar o adaptar, nunca se postula automáticamente. Si usa una cuenta en la búsqueda, se recomienda una cuenta secundaria.
 
 ### Seguridad
 - El servidor escucha **solo en `127.0.0.1`**.
 - Validar `Host` y `Origin` y exigir la cookie de sesión en toda ruta `/api`; en el modo remoto (D-048) se acepta el bearer token de vinculación, solo desde orígenes declarados en `CVTOOL_ALLOWED_ORIGINS`.
-- **El texto de las ofertas es contenido no confiable.** Va delimitado como datos en el prompt. El MVP usa `POST /api/experimental/generate/text`, que no crea sesión ni ejecuta un agente con herramientas. Si se usa una sesión de OpenCode, el agente debe correr **sin herramientas** y en una carpeta vacía.
+- **El texto de las ofertas es contenido no confiable.** Da igual si se pega o se obtiene de un portal: se lava el HTML, se guarda como texto plano, va delimitado como datos en el prompt y nunca se ejecuta. El MVP usa `POST /api/experimental/generate/text`, que no crea sesión ni ejecuta un agente con herramientas. Si se usa una sesión de OpenCode, el agente debe correr **sin herramientas** y en una carpeta vacía.
 - Nunca ejecutar, evaluar ni interpolar como código nada que provenga de ofertas, documentos o respuestas de la IA.
 - Sanitizar nombres de archivo; prevenir *path traversal*; limitar tamaño y tipo de archivos.
-- Sin telemetría. Sin llamadas de red salvo hacia el proveedor de IA elegido.
+- Sin telemetría. Sin llamadas de red salvo hacia el proveedor de IA elegido y hacia los portales de empleo configurados para la búsqueda de ofertas (D-049/D-050); a los portales solo se envían los criterios de búsqueda, nunca el perfil ni el CV. Las URLs de ofertas se validan (solo `http(s)` de los dominios de esos portales) antes de guardarse o mostrarse.
+- La sesión opcional de LinkedIn/Indeed vive, por defecto, en un perfil de Chrome dedicado bajo la carpeta de datos (`browser-profiles/<portal>`, permisos privados), o puede usar el perfil personal de Chrome si la persona lo elige explícitamente (D-051; requiere Chrome cerrado y aumenta el riesgo de cuenta/privacidad). Nunca se piden, guardan ni loguean contraseñas, cookies ni tokens de portales; el inicio de sesión lo hace la persona en una ventana visible.
 - **Nunca** loguear ni commitear contenido de CVs, ofertas, keys, tokens ni datos personales.
 
 ### Repositorio
@@ -83,7 +84,8 @@ Al terminar un paso, respondé con: qué hiciste, qué verificaste y cómo, qué
 
 ## Qué NO hacer
 
-- No construyas funcionalidades de etapas futuras (API keys, `.docx`, Tauri, embeddings, scraping) hasta que el MVP esté completo.
+- No construyas funcionalidades de etapas futuras (API keys, `.docx`, Tauri, embeddings) hasta que el MVP esté completo.
+- No agregues scraping, inicio de sesión automático con contraseñas ni bypass de captchas fuera de la búsqueda de ofertas en Computrabajo, LinkedIn e Indeed definida en D-049/D-050; no postules automáticamente en ningún portal.
 - No agregues autenticación de usuarios, nube, ni sincronización.
 - No cambies el stack ni la estructura de carpetas sin proponerlo primero.
 - No dejes código muerto, `TODO` sin contexto ni `console.log` con datos sensibles.

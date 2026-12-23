@@ -464,3 +464,195 @@ export const UpdateApplicationRequest = z
   });
 
 export type UpdateApplicationRequest = z.infer<typeof UpdateApplicationRequest>;
+
+// ---------------------------------------------------------------------------
+// Búsqueda de ofertas laborales
+// ---------------------------------------------------------------------------
+
+export const JobPortal = z.enum(['computrabajo', 'linkedin', 'indeed']);
+
+export type JobPortal = z.infer<typeof JobPortal>;
+
+export const WorkModality = z.enum(['remote', 'hybrid', 'onsite']);
+
+export type WorkModality = z.infer<typeof WorkModality>;
+
+export const JobOfferStatus = z.enum(['new', 'saved', 'discarded']);
+
+export type JobOfferStatus = z.infer<typeof JobOfferStatus>;
+
+export const JobSearchCriteria = z
+  .object({
+    /** Texto que se envía como consulta a los portales (ej.: "Programador"). */
+    query: z.string().trim().min(2, 'La búsqueda debe tener al menos 2 caracteres.').max(80),
+    /** Las ofertas se listan si contienen al menos una de estas palabras clave. */
+    keywords: z
+      .array(z.string().trim().min(1).max(60))
+      .min(1, 'Agregá al menos una palabra clave.')
+      .max(30),
+    location: z.string().trim().min(2, 'Indicá una ubicación.').max(100),
+    modalities: z.array(WorkModality).min(1, 'Elegí al menos una modalidad.'),
+    portals: z.array(JobPortal).min(1, 'Elegí al menos un portal.'),
+    /** Antigüedad máxima de las ofertas, en horas (1 a 720 = 30 días). */
+    maxAgeHours: z.number().int().min(1).max(720),
+  })
+  .strict();
+
+export type JobSearchCriteria = z.infer<typeof JobSearchCriteria>;
+
+export const DEFAULT_JOB_SEARCH_CRITERIA: JobSearchCriteria = {
+  query: 'Programador',
+  keywords: ['Programador', 'Desarrollador', 'JR', 'Junior', 'Semi senior', 'SSR'],
+  location: 'CABA y GBA',
+  modalities: ['remote', 'hybrid', 'onsite'],
+  portals: ['computrabajo', 'linkedin', 'indeed'],
+  maxAgeHours: 168,
+};
+
+export const PortalSearchResult = z.object({
+  portal: JobPortal,
+  searchUrls: z.array(z.string()),
+  found: z.number().int().nonnegative(),
+  listed: z.number().int().nonnegative(),
+  added: z.number().int().nonnegative(),
+  updated: z.number().int().nonnegative(),
+  error: z.string().nullable(),
+  detailWarning: z.string().nullable().optional(),
+  durationMs: z.number().int().nonnegative(),
+});
+
+export type PortalSearchResult = z.infer<typeof PortalSearchResult>;
+
+export const JobSearchRun = z.object({
+  startedAt: z.string(),
+  finishedAt: z.string(),
+  status: z.enum(['ok', 'partial', 'error']),
+  criteria: JobSearchCriteria,
+  portals: z.array(PortalSearchResult),
+});
+
+export type JobSearchRun = z.infer<typeof JobSearchRun>;
+
+export const JobSearchState = z.object({
+  running: z.boolean(),
+  startedAt: z.string().nullable(),
+  currentPortal: JobPortal.nullable(),
+  completedPortals: z.array(PortalSearchResult),
+  lastRun: JobSearchRun.nullable(),
+  profileReady: z.boolean(),
+});
+
+export type JobSearchState = z.infer<typeof JobSearchState>;
+
+export const JobOfferInfo = z.object({
+  id: z.number().int().positive(),
+  source: JobPortal,
+  sourceId: z.string().nullable(),
+  url: z.string(),
+  title: z.string(),
+  company: z.string(),
+  location: z.string(),
+  modalities: z.array(WorkModality),
+  descriptionPreview: z.string(),
+  postedText: z.string().nullable(),
+  matchPct: z.number().min(0).max(100),
+  matchedKeywords: z.array(z.string()),
+  status: JobOfferStatus,
+  firstSeenAt: z.string(),
+  lastSeenAt: z.string(),
+});
+
+export type JobOfferInfo = z.infer<typeof JobOfferInfo>;
+
+export const JobOfferDetail = JobOfferInfo.extend({
+  description: z.string(),
+});
+
+export type JobOfferDetail = z.infer<typeof JobOfferDetail>;
+
+export const JobOffersResponse = z.object({
+  offers: z.array(JobOfferInfo),
+  criteria: JobSearchCriteria,
+  search: JobSearchState,
+});
+
+export type JobOffersResponse = z.infer<typeof JobOffersResponse>;
+
+export const JobSearchStatusResponse = z.object({
+  criteria: JobSearchCriteria,
+  search: JobSearchState,
+});
+
+export type JobSearchStatusResponse = z.infer<typeof JobSearchStatusResponse>;
+
+export const JobOfferResponse = z.object({
+  offer: JobOfferDetail,
+});
+
+export type JobOfferResponse = z.infer<typeof JobOfferResponse>;
+
+/** Agrega una oferta al tracker como borrador, sin generar CV ni carta. */
+export const TrackOfferResponse = z.object({
+  application: ApplicationInfo,
+  offer: JobOfferInfo,
+  alreadyTracked: z.boolean(),
+});
+
+export type TrackOfferResponse = z.infer<typeof TrackOfferResponse>;
+
+export const StartJobSearchRequest = z
+  .object({
+    criteria: JobSearchCriteria,
+  })
+  .strict();
+
+export type StartJobSearchRequest = z.infer<typeof StartJobSearchRequest>;
+
+export const StartJobSearchResponse = z.object({
+  started: z.boolean(),
+  search: JobSearchState,
+});
+
+export type StartJobSearchResponse = z.infer<typeof StartJobSearchResponse>;
+
+export const UpdateJobOfferRequest = z
+  .object({
+    status: JobOfferStatus,
+  })
+  .strict();
+
+export type UpdateJobOfferRequest = z.infer<typeof UpdateJobOfferRequest>;
+
+export const UpdateJobOfferResponse = z.object({
+  offer: JobOfferInfo,
+});
+
+export type UpdateJobOfferResponse = z.infer<typeof UpdateJobOfferResponse>;
+
+export const PortalSessionStatus = z.object({
+  portal: JobPortal,
+  loginOpen: z.boolean(),
+  lastLoginAt: z.string().nullable(),
+});
+
+export type PortalSessionStatus = z.infer<typeof PortalSessionStatus>;
+
+export const BrowserProfileMode = z.enum(['dedicated', 'personal']);
+
+export type BrowserProfileMode = z.infer<typeof BrowserProfileMode>;
+
+export const PortalSessionsResponse = z.object({
+  sessions: z.array(PortalSessionStatus),
+  profileMode: BrowserProfileMode,
+  personalChromeAvailable: z.boolean(),
+});
+
+export type PortalSessionsResponse = z.infer<typeof PortalSessionsResponse>;
+
+export const UpdatePortalSessionSettingsRequest = z
+  .object({
+    profileMode: BrowserProfileMode,
+  })
+  .strict();
+
+export type UpdatePortalSessionSettingsRequest = z.infer<typeof UpdatePortalSessionSettingsRequest>;

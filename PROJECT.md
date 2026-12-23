@@ -10,13 +10,13 @@
 
 Una app **local-first** para automatizar de forma liviana el proceso de postularse a trabajos.
 
-La persona carga **una sola vez** su material (CVs, portfolio, presentaciones, certificados). Después, por cada oferta que encuentra **a mano**, la pega en la app y recibe:
+La persona carga **una sola vez** su material (CVs, portfolio, presentaciones, certificados). Después puede **buscar ofertas** por palabras clave en Computrabajo, LinkedIn e Indeed (o pegar una oferta a mano) y, por cada oferta que decide revisar, recibe:
 
 1. Un **CV adaptado** a la oferta, con keywords relevantes, formato compatible con filtros ATS y archivo nombrado según el puesto.
 2. Una **carta de presentación** adaptada al puesto y a la empresa (a partir de un borrador propio si lo hay).
 3. Un **registro automático en un tracker** con empresa, puesto, fecha, estado y seguimiento.
 
-**La app NO busca ofertas ni postula sola.** La búsqueda y el envío los hace la persona. La app prepara y registra.
+**La app no postula sola.** La búsqueda es explícita (botón o rutina diaria local), corre en un navegador local sin resolver captchas y solo arma un listado con link directo, palabras clave y afinidad con el perfil para que la persona revise, descarte o adapte. Por defecto consulta como visitante; opcionalmente puede usar un perfil de Chrome dedicado con sesión iniciada manualmente (D-050) o el perfil personal de Chrome (D-051). La decisión y el envío los hace la persona. Ver D-049, D-050 y D-051.
 
 ## 2. Objetivo final
 
@@ -55,8 +55,10 @@ Herramienta **open source, gratuita y local-first** que cualquiera pueda correr 
 | Rutas de datos del usuario | `env-paths` (o equivalente) |
 | Calidad | **Vitest** (tests), **Biome** (lint + formato), `tsc --noEmit` |
 | Dev | `tsx` (backend con recarga), `vite` (frontend) |
+| Búsqueda de ofertas (D-049) | **`playwright-core`** sobre Chrome/Chromium/Edge instalado en el sistema (sin descargar navegador) + `fetch` para Computrabajo |
 
 Notas:
+- `playwright-core` se agregó para la búsqueda de ofertas (2026-12-22): LinkedIn e Indeed bloquean `fetch` simple con 429/captcha y necesitan un navegador real; Computrabajo funciona con `fetch` + parseo HTML. Justificación y riesgos en `docs/decisions.md` D-049.
 - La base de datos queda encapsulada en `db.ts`. Más adelante se podrá migrar a `node:sqlite` (integrado en Node; hoy en estado release candidate) sin tocar el resto del código.
 - **[VERIFICADO 2026-11-11]** `better-sqlite3` 13.x se instaló y abrió SQLite 3.54.1 en Node 24 sin compilador manual. Ver `docs/decisions.md`.
 - **[VERIFICADO 2026-11-11]** `@react-pdf/renderer` 4.9.0 generó un PDF válido con React 19 en Node 24/ESM; `unpdf` 2.1.0 extrajo el texto. En el Paso 3 se probó además con TXT y DOCX ficticios; falta una variedad de CVs reales.
@@ -74,6 +76,17 @@ Notas:
 - Pantalla de Ajustes con detección de OpenCode y botón "probar conexión".
 - Distribución por npm (`npx cv-tool`).
 
+### Búsqueda de ofertas (ampliación 2026-12-22, D-049)
+- Pantalla **Ofertas** con criterios configurables: texto de búsqueda, palabras clave que debe cumplir (ej. Programador, JR, Semi senior), ubicación (por defecto CABA y GBA), modalidad (remoto/híbrido/presencial), portales y antigüedad.
+- Consulta páginas públicas de **Computrabajo** (HTML/JSON-LD con `fetch`), **LinkedIn** e **Indeed** (Chrome local vía `playwright-core`, sin resolver captchas). Opcionalmente usa un perfil de Chrome dedicado con sesión iniciada a mano para LinkedIn/Indeed (D-050), pensado para una cuenta secundaria; la app nunca pide ni guarda contraseñas.
+- Pantalla **Ofertas → Sesión en LinkedIn e Indeed**: botones para abrir una ventana visible de Chrome por portal y que la persona inicie sesión; al cerrar la ventana queda registrada la fecha y la sesión local se usa en la búsqueda manual y en la diaria. Si la sesión vence o el portal pide login, se informa el error y queda el link manual.
+- **Perfil de Chrome configurable (D-051):** dedicado de cv-tool (default) o perfil personal de Chrome. Con el perfil personal, Chrome debe estar cerrado para iniciar sesión o buscar, y la UI advierte el mayor riesgo de cuenta/privacidad.
+- Filtra por palabras clave (al menos una, con alias JR/Junior, SSR/Semi senior, género/plural de roles), modalidad y ubicación; calcula afinidad con el perfil usando `keywords.ts` sin IA y ordena de mayor a menor.
+- Guarda ofertas con link directo, fuente, empresa, puesto, ubicación, modalidades, descripción, match %, keywords coincidentes y estado (`new`, `saved`, `discarded`); deduplica por fuente + URL.
+- Rutina diaria local: al iniciar la app corre la búsqueda si pasaron 24 h (desactivable con `CVTOOL_NO_AUTO_SEARCH=1`). Botón **Buscar ofertas ahora** con progreso y errores por portal.
+- Si LinkedIn o Indeed bloquean la consulta, se informa el error y queda el link de búsqueda manual. Desde cada oferta se puede **Descartar/Restaurar**, **Ver descripción** o **Adaptar CV** (precarga la oferta y su URL en Nueva postulación).
+- Límite conocido: LinkedIn e Indeed son frágiles y pueden responder 429/captcha según IP y frecuencia; Computrabajo es la fuente más estable. Requiere Chrome/Chromium instalado y, para Indeed, sesión gráfica.
+
 ### v0.2
 - Adaptadores por API key: OpenAI-compatible (cubre OpenAI, OpenRouter, Gemini, Ollama, LM Studio) y Anthropic.
 - Exportar CV a `.docx`.
@@ -89,8 +102,8 @@ Notas:
 - Comparación de keywords por significado (embeddings).
 
 ### Fuera de alcance
-- Buscar ofertas automáticamente o hacer scraping de portales.
 - Postular automáticamente en nombre de la persona.
+- Scraping de portales fuera de Computrabajo, LinkedIn e Indeed, o con login/bypass de captchas.
 - Cuentas de usuario, nube, sincronización entre dispositivos.
 - Cualquier cosa que requiera un servidor propio.
 
@@ -134,16 +147,35 @@ cv-tool/
 │  │  │  ├─ validate.ts        # reglas anti-invención (sección 8)
 │  │  │  ├─ keywords.ts        # keywords y match % sin IA
 │  │  │  └─ filename.ts
+│  │  ├─ routes/
+│  │  │  ├─ applications.ts
+│  │  │  ├─ documents.ts
+│  │  │  ├─ offers.ts          # búsqueda y gestión de ofertas
+│  │  │  ├─ profile.ts
+│  │  │  ├─ providers.ts
+│  │  │  └─ system.ts
+│  │  ├─ jobs/
+│  │  │  ├─ service.ts         # orquesta búsqueda diaria, filtros y ranking
+│  │  │  ├─ repository.ts      # job_offers en SQLite
+│  │  │  ├─ settings.ts        # criterios y última corrida
+│  │  │  └─ scrapers/
+│  │  │     ├─ browser.ts      # Chrome local vía playwright-core
+│  │  │     ├─ computrabajo.ts # fetch + HTML/JSON-LD
+│  │  │     ├─ linkedin.ts
+│  │  │     ├─ indeed.ts
+│  │  │     ├─ parseHtml.ts
+│  │  │     └─ types.ts
 │  │  ├─ render/
 │  │  │  ├─ CvDocument.tsx     # 1 columna, sin tablas ni imágenes
 │  │  │  └─ LetterDocument.tsx
 │  │  └─ export/xlsx.ts
 │  ├─ web/
 │  │  ├─ main.tsx
-│  │  ├─ pages/                # Perfil · Nueva postulación · Tracker · Ajustes
+│  │  ├─ pages/                # Inicio · Perfil · Ofertas · Nueva postulación · Tracker · Ajustes
 │  │  └─ components/
 │  └─ shared/
 │     ├─ schemas.ts            # esquemas Zod
+│     ├─ jobSearch.ts          # keywords, modalidades, links y afinidad
 │     └─ types.ts
 ├─ prompts/                    # prompts en archivos .md, versionados
 │  ├─ profile.system.md
@@ -216,7 +248,29 @@ CREATE TABLE settings (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL
 );
+
+-- Migración 002_job_offers.sql (búsqueda de ofertas, D-049)
+CREATE TABLE job_offers (
+  id INTEGER PRIMARY KEY,
+  source TEXT NOT NULL CHECK (source IN ('computrabajo', 'linkedin', 'indeed')),
+  source_id TEXT,
+  url TEXT NOT NULL,
+  title TEXT NOT NULL,
+  company TEXT NOT NULL DEFAULT '',
+  location TEXT NOT NULL DEFAULT '',
+  modalities TEXT NOT NULL DEFAULT '[]',       -- JSON de WorkModality[]
+  description TEXT NOT NULL DEFAULT '',        -- texto plano, sin HTML
+  posted_text TEXT,
+  match_pct REAL NOT NULL DEFAULT 0,
+  matched_keywords TEXT NOT NULL DEFAULT '[]', -- JSON de keywords configuradas
+  status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'saved', 'discarded')),
+  first_seen_at TEXT NOT NULL DEFAULT (datetime('now')),
+  last_seen_at TEXT NOT NULL DEFAULT (datetime('now')),
+  UNIQUE (source, url)
+);
 ```
+
+- Los criterios de búsqueda y el resumen de la última corrida se guardan como JSON validado en `settings` (`jobSearch.criteria`, `jobSearch.lastRun`).
 
 - Migraciones numeradas en `migrations/` desde el primer día, con una tabla `schema_migrations` y un runner simple en `db.ts`. Otros usuarios tendrán bases existentes: nunca editar una migración ya publicada, siempre agregar una nueva.
 - Cada cambio de `status` inserta una fila en `status_history` y actualiza `applications.updated_at`.
@@ -317,7 +371,10 @@ Después de validar el esquema, comprobar:
 - Proteger el servidor de OpenCode con `OPENCODE_SERVER_PASSWORD`; el adaptador usa autenticación HTTP Basic.
 
 ### 9.4 Privacidad
-- Sin telemetría. Sin llamadas de red salvo hacia el proveedor de IA elegido.
+- Sin telemetría. Sin llamadas de red salvo hacia el proveedor de IA elegido y hacia Computrabajo, LinkedIn e Indeed durante la búsqueda de ofertas (D-049).
+- En la búsqueda de ofertas solo se envían los criterios (texto de búsqueda, ubicación, modalidad); nunca el perfil, el CV ni las postulaciones. No se envían credenciales.
+- Por defecto no se inicia sesión en los portales. Opcionalmente la persona puede iniciar sesión a mano en un perfil de Chrome dedicado de cv-tool (D-050) o elegir su perfil personal de Chrome (D-051; requiere cerrar Chrome y expone su sesión/cookies a la automatización local): la app nunca recibe ni guarda la contraseña, las cookies quedan solo en el perfil de Chrome correspondiente y nunca se loguean. Se recomienda una cuenta secundaria porque el portal puede restringirla por automatización.
+- El scraping de los portales es best-effort y puede ser bloqueado por ellos (HTTP 429/403/captcha). No se intenta evadir captchas; frente a un bloqueo se informa y se ofrece el link de búsqueda manual.
 - Los logs no incluyen contenido de CVs, ofertas ni datos personales.
 - Si se usa OpenCode Go, el contenido del CV y de la oferta se envía al servicio de inferencia de OpenCode. “Local-first” aplica al almacenamiento, no a la inferencia: hay que informarlo en el README y en Ajustes.
 
@@ -469,6 +526,14 @@ Todas requieren la cookie de sesión.
 | GET/POST | `/api/export/xlsx` | Exportar tracker (POST con los ids filtrados) |
 | GET | `/api/system` | Rutas de datos y versión |
 | GET | `/api/backup` | Copia de seguridad de SQLite |
+| GET | `/api/offers` | Listar ofertas (filtros por estado y portal) + criterios + estado de búsqueda |
+| GET | `/api/offers/:id` | Detalle de una oferta con descripción completa |
+| PATCH | `/api/offers/:id` | Cambiar estado de una oferta (`new`, `saved`, `discarded`) |
+| POST | `/api/offers/search` | Guardar criterios e iniciar búsqueda en los portales elegidos |
+| GET | `/api/offers/search/status` | Estado/progreso de la búsqueda y última corrida |
+| GET | `/api/offers/sessions` | Estado de las sesiones locales de LinkedIn e Indeed y modo de perfil de Chrome |
+| PUT | `/api/offers/sessions/settings` | Cambiar entre perfil dedicado de cv-tool y perfil personal de Chrome |
+| POST | `/api/offers/sessions/:portal/login` | Abrir una ventana de Chrome dedicada para iniciar sesión manualmente en LinkedIn o Indeed |
 
 ## 14. Plan de trabajo (en este orden)
 
@@ -504,6 +569,10 @@ Cada paso termina con algo ejecutable y verificable. No avances al siguiente sin
    *Listo cuando:* otra persona, desde cero, puede correr `npx cv-tool` siguiendo solo el README.
    *Resultado (2026-11-12):* README, LICENSE, `package.json` 0.1.0, `npm pack` e instalación desde tarball verificados; E2E con Playwright y prueba con CV real. Falta publicar en npm y probar `npx` desde el registro.
 
+9. **Búsqueda de ofertas en portales (ampliación 2026-12-22).** Criterios configurables, scraper por portal, tabla `job_offers`, filtro por keywords/modalidad/ubicación, afinidad con el perfil, rutina diaria local y pantalla **Ofertas** con descartar/restaurar/adaptar.
+   *Listo cuando:* una búsqueda real devuelve ofertas con link directo ordenadas por afinidad, el filtro por palabras clave se cumple, los bloqueos de un portal no rompen los demás y hay tests sin red real.
+   *Resultado (2026-12-22):* completado con límites, ampliado con sesión local opcional para LinkedIn/Indeed (D-050). Computrabajo respondió en vivo (37–38 encontradas, 25–26 listadas y ordenadas por afinidad); LinkedIn funcionó con Chrome headless cuando no había rate limit (60 tarjetas en una prueba) y puede dar 429; Indeed funcionó con Chrome con ventana (2 ofertas) y puede dar 403/“Security Check”. Si un portal falla se muestra el error y el link manual sin romper los demás. La sesión con cuenta real no se pudo probar sin credenciales; el perfil persistente y la ventana de login se verificaron con un smoke test. 226 tests unitarios + 7 E2E pasan. Ver D-049 y D-050.
+
 ## 15. Convenciones
 
 - TypeScript estricto. Sin `any` salvo justificado con comentario.
@@ -528,3 +597,4 @@ Cada paso termina con algo ejecutable y verificable. No avances al siguiente sin
 - [x] Una oferta con prompt injection no produce acciones ni contenido fuera del perfil.
 - [ ] Sin OpenCode disponible, la app sigue funcionando (perfil, tracker) y explica cómo conectarlo. *(La UI muestra el proveedor no disponible, pero falta una prueba dedicada con OpenCode apagado.)*
 - [ ] `npx cv-tool` funciona desde cero siguiendo el README, y los datos quedan fuera del paquete. *(Instalación desde tarball verificada; falta publicar en npm y probar `npx` desde el registro.)*
+- [x] La pantalla Ofertas lista ofertas de los portales con link directo, filtra por palabras clave y ordena por afinidad; descartar/restaurar y adaptar CV funcionan. *(Computrabajo verificado en vivo; LinkedIn e Indeed verificados con navegador real y fallback manual ante bloqueos. Ver D-049.)*

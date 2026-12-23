@@ -38,6 +38,10 @@ export async function startServer(overrides: Partial<AppConfig> = {}): Promise<S
   const url = `http://127.0.0.1:${config.port}`;
   const launchUrl = `${url}/?t=${encodeURIComponent(config.launchToken)}`;
 
+  if (config.autoSearch) {
+    void context.jobSearchService.maybeRunDaily().catch(() => undefined);
+  }
+
   return {
     ...context,
     url,

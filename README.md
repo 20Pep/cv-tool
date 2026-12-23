@@ -4,7 +4,12 @@ Herramienta **local-first** para adaptar tu CV y tu carta de presentación a cad
 oferta de trabajo, generar PDFs compatibles con filtros ATS y llevar el
 seguimiento de tus postulaciones.
 
-- La app **no busca ofertas ni postula por vos**. Vos pegás la oferta y enviás.
+- En la app podés **buscar ofertas** en Computrabajo, LinkedIn e Indeed desde
+  la pantalla **Ofertas** y revisar un listado con link directo ordenado por
+  afinidad con tu perfil. Opcionalmente podés iniciar sesión a mano en un
+  Chrome dedicado de cv-tool (pensado para una cuenta secundaria) y usar esa
+  sesión en la búsqueda. Vos decidís qué descartar y qué adaptar; la app nunca
+  postula por vos ni te pide la contraseña.
 - Tus datos viven en tu computadora.
 - La IA que elijas recibe solo el contenido que le mandás para generar el perfil,
   el CV o la carta.
@@ -20,7 +25,10 @@ seguimiento de tus postulaciones.
 - **Node.js 24 o superior**.
 - **OpenCode** instalado y con un proveedor de IA configurado (por ejemplo,
   OpenCode Go).
-- Un navegador moderno.
+- Un navegador moderno (para usar la app).
+- **Google Chrome, Chromium o Edge** instalado (para la búsqueda automática de
+  ofertas). En Linux, Indeed necesita una sesión gráfica; si un portal bloquea la
+  consulta, la app muestra el error y un link de búsqueda manual.
 
 ## Instalación rápida
 
@@ -79,12 +87,26 @@ adaptador descubre el servicio local en este orden:
    oferta: no hay un click extra.
 2. **Perfil**: subí tu CV (PDF, DOCX, TXT o MD), generá el perfil con IA,
    revisalo y guardalo. Podés agregar un **esquema de carta** opcional.
-3. **Nueva**: pegá la oferta completa y todo el contexto en una sola caja.
+3. **Ofertas**: elegí texto de búsqueda, palabras clave (por ejemplo
+   Programador, JR, Semi senior), ubicación (CABA y GBA por defecto), modalidad y
+   portales. La búsqueda corre sola al iniciar si pasaron 24 h o con **Buscar
+   ofertas ahora**; podés descartar, ver la descripción o **Adaptar CV** (te
+   lleva a Nueva con la oferta precargada). En LinkedIn conviene consultar como
+   visitante (con sesión LinkedIn muestra muchos menos resultados); la sesión
+   iniciada a mano en **Sesión en LinkedIn e Indeed** queda como respaldo si el
+   portal bloquea la consulta y es la que usa Indeed. Para iniciar sesión elegí
+   el perfil de Chrome (dedicado de cv-tool o tu Chrome personal), abrí la
+   ventana, iniciá sesión a mano y cerrala. Con tu Chrome personal tenés que
+   cerrar Chrome por completo antes de iniciar sesión o buscar; la sesión queda
+   guardada localmente. En la lista podés filtrar por portal con checkboxes y
+   usar **Agregar al tracker** para guardar una oferta como borrador sin generar
+   CV.
+4. **Nueva**: pegá la oferta completa y todo el contexto en una sola caja.
    cv-tool detecta empresa y puesto del texto, genera la vista previa y guarda
-   la postulación con **Guardar y generar PDFs**.
-4. **Tracker**: marcá la postulación como enviada cuando la envíes de verdad,
-   seguí los estados y exportá el historial a Excel.
-5. **Ajustes**: cambiá el modelo o volvé a probar la conexión cuando quieras.
+   la postulación como borrador en el tracker.
+5. **Tracker**: seguí los estados e historial, mirá los CVs enviados y exportá
+   el historial a Excel.
+6. **Ajustes**: cambiá el modelo o volvé a probar la conexión cuando quieras.
 
 La app siempre te deja revisar antes de guardar. Ninguna postulación se marca
 como enviada automáticamente.
@@ -147,7 +169,17 @@ Reglas del modo remoto:
 - Si usás OpenCode Go, el contenido del CV y de la oferta se envía al servicio
   de inferencia de OpenCode. **Local-first aplica al almacenamiento, no
   necesariamente a la inferencia.**
-- No hay telemetría ni llamadas de red propias más allá de OpenCode.
+- No hay telemetría ni llamadas de red propias más allá de OpenCode y de los
+  portales que consulta la búsqueda de ofertas (Computrabajo, LinkedIn, Indeed).
+  A esos portales solo se envían los criterios de búsqueda; nunca tu perfil ni tu
+  CV.
+- La búsqueda no intenta resolver captchas. Por defecto consulta como visitante.
+  Si iniciás sesión manualmente en LinkedIn/Indeed, las cookies quedan en un
+  perfil de Chrome dedicado bajo `data/browser-profiles/<portal>` (permisos
+  privados), o en tu perfil personal de Chrome si elegís esa opción (D-051;
+  requiere cerrar Chrome y mezcla tu sesión personal con la automatización).
+  cv-tool nunca ve ni guarda tu contraseña y no loguea cookies. No compartas ni
+  subas la carpeta `data/` ni tu perfil de Chrome a ningún lado.
 - Los logs no incluyen contenido de CVs, ofertas ni tokens.
 
 ## Seguridad
@@ -188,7 +220,10 @@ Variables útiles:
 - `CVTOOL_VITE_PORT` (default 5173)
 - `CVTOOL_DATA_DIR`
 - `CVTOOL_NO_OPEN=1` para no abrir el navegador
+- `CVTOOL_NO_AUTO_SEARCH=1` para desactivar la búsqueda diaria automática de ofertas
 - `CVTOOL_OPENCODE_URL`, `OPENCODE_SERVER_PASSWORD`
+- `CVTOOL_BROWSER_CHANNEL` (`chrome`, `msedge`, `chromium`) o `CVTOOL_BROWSER_PATH` para elegir el navegador de la búsqueda de ofertas
+- `CVTOOL_CHROME_PROFILE_DIR` para forzar la carpeta del perfil de Chrome personal
 - `CVTOOL_ALLOWED_ORIGINS` (orígenes del frontend público, separados por coma)
 - `CVTOOL_PAIR_TOKEN` (fuerza el token de vinculación; mínimo 32 caracteres)
 
@@ -225,7 +260,13 @@ Ejecutá `npm run build` antes.
   afines) requieren tu confirmación antes de guardar; el modo Estricta los
   desactiva.
 - No hay OCR para PDFs escaneados.
-- No hay búsqueda de ofertas, scraping ni postulación automática.
+- La búsqueda de ofertas depende de HTML público de Computrabajo, LinkedIn e
+  Indeed y puede romperse o ser bloqueada por esos portales (429/403/captcha).
+  No postula automáticamente; en esos casos queda el link de búsqueda manual.
+  Usar una cuenta en la búsqueda puede hacer que el portal la restrinja (incluso
+  si es secundaria); no hay evasión de captchas ni proxies.
+- No hay botón para borrar la sesión guardada de un portal: se puede eliminar la
+  carpeta de datos `browser-profiles/<portal>` con cv-tool cerrado.
 - No hay autenticación de usuarios, nube ni sincronización.
 - El tracker no tiene paginación; está pensado para uso personal.
 

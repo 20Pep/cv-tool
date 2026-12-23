@@ -4,13 +4,21 @@ import fastifyCookie from '@fastify/cookie';
 import fastifyMultipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
 import Fastify, { type FastifyError, type FastifyInstance, LogController } from 'fastify';
+import type { JobPortal } from '../shared/schemas.js';
 import type { AppConfig } from './config.js';
 import { type AppDatabase, openDatabase } from './db.js';
 import { createTailorService, type TailorService } from './generate/tailor.js';
+import type { PortalScraper } from './jobs/scrapers/types.js';
+import {
+  createJobSearchService,
+  type JobSearchService,
+  type JobSearchServiceOptions,
+} from './jobs/service.js';
 import { createProfileBuilder, type ProfileBuilder } from './profile/buildProfile.js';
 import { createProviderService, type ProviderService } from './providers/service.js';
 import { registerApplicationRoutes } from './routes/applications.js';
 import { registerDocumentRoutes } from './routes/documents.js';
+import { registerOfferRoutes } from './routes/offers.js';
 import { registerProfileRoutes } from './routes/profile.js';
 import { registerProviderRoutes } from './routes/providers.js';
 import { registerSystemRoutes } from './routes/system.js';
@@ -30,6 +38,7 @@ export interface AppContext {
   providerService: ProviderService;
   profileBuilder: ProfileBuilder;
   tailorService: TailorService;
+  jobSearchService: JobSearchService;
   close(): Promise<void>;
 }
 
@@ -37,6 +46,12 @@ export interface BuildAppOptions {
   providerService?: ProviderService;
   profileBuilder?: ProfileBuilder;
   tailorService?: TailorService;
+  jobSearchService?: JobSearchService;
+  jobSearchScrapers?: Partial<Record<JobPortal, PortalScraper>>;
+  jobSearchOptions?: Pick<
+    JobSearchServiceOptions,
+    'detailLimits' | 'detailDelaysMs' | 'now' | 'sleep' | 'profilesDir' | 'loginWindowOpener'
+  >;
 }
 
 export async function buildApp(
@@ -55,6 +70,13 @@ export async function buildApp(
   const providerService = options.providerService ?? createProviderService();
   const profileBuilder = options.profileBuilder ?? createProfileBuilder();
   const tailorService = options.tailorService ?? createTailorService();
+  const jobSearchService =
+    options.jobSearchService ??
+    createJobSearchService(db, {
+      profilesDir: config.browserProfilesDir,
+      ...(options.jobSearchOptions ?? {}),
+      ...(options.jobSearchScrapers === undefined ? {} : { scrapers: options.jobSearchScrapers }),
+    });
   const app = Fastify({
     logger: false,
     logController: new LogController({ disableRequestLogging: true }),
@@ -88,6 +110,7 @@ export async function buildApp(
   registerDocumentRoutes(app, db, config);
   registerProfileRoutes(app, db, profileBuilder);
   registerApplicationRoutes(app, db, tailorService, config);
+  registerOfferRoutes(app, db, jobSearchService);
   registerSystemRoutes(app, db, config);
 
   if (config.isDev) {
@@ -138,7 +161,9 @@ export async function buildApp(
     providerService,
     profileBuilder,
     tailorService,
+    jobSearchService,
     close: async () => {
+      await jobSearchService.close();
       await app.close();
       db.close();
     },

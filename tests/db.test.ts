@@ -25,6 +25,7 @@ describe('openDatabase', () => {
       expect.arrayContaining([
         'applications',
         'documents',
+        'job_offers',
         'profile',
         'schema_migrations',
         'settings',
@@ -35,7 +36,7 @@ describe('openDatabase', () => {
     expect(
       (db.prepare('SELECT COUNT(*) AS count FROM schema_migrations').get() as { count: number })
         .count,
-    ).toBe(1);
+    ).toBe(2);
 
     db.close();
   });
@@ -56,7 +57,7 @@ describe('openDatabase', () => {
           count: number;
         }
       ).count,
-    ).toBe(1);
+    ).toBe(2);
     second.close();
   });
 

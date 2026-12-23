@@ -1073,6 +1073,331 @@ los datos y de la llamada a OpenCode.
 origen distinto → preflight CORS con `Authorization` → dashboard; token
 inválido → pantalla de conexión; servidor apagado → mensaje de error.
 
+## 2026-12-22 — Búsqueda de ofertas en portales (D-049)
+
+### D-049 — Búsqueda de ofertas en Computrabajo, LinkedIn e Indeed
+
+**Pedido:** agrandar el proyecto para que cv-tool busque ofertas parecidas al
+perfil en Computrabajo, LinkedIn e Indeed, filtre por palabras clave (por
+ejemplo *Programador, JR, Semi senior*), arme un listado con link directo
+ordenado de mayor a menor afinidad y se ejecute una vez por día para que la
+persona solo revise y descarte. Ubicación inicial CABA + GBA, con casillas para
+remoto/híbrido/presencial.
+
+**Choque con las reglas originales:** `AGENTS.md` y `PROJECT.md` decían que la
+app no busca ofertas por su cuenta, que no hacía llamadas de red fuera del
+proveedor de IA y que el scraping estaba fuera de alcance. Se explicó el riesgo
+(ToS de los portales, bloqueos, fragilidad) y se ofrecieron alternativas. La
+persona eligió explícitamente **intentar navegador real en los tres portales**
+y se actualizaron `AGENTS.md`, `PROJECT.md` y este registro para permitir la
+excepción: solo páginas públicas, sin login, sin resolver captchas, sin postular
+y sin enviar el perfil ni el CV a los portales.
+
+**Verificación previa de los portales (2026-12-22, desde esta máquina):**
+
+| Portal | `fetch` simple | Chrome headless | Chrome con ventana |
+| --- | --- | --- | --- |
+| Computrabajo AR | 200, HTML con 20 ofertas por página y JSON-LD `JobPosting` en el detalle | 403 | 200 |
+| LinkedIn | 429 con challenge anti-bot | 200 (276 vacantes, 60 tarjetas) y luego 429 intermitente | 200 |
+| Indeed AR | 403 con captcha/Cloudflare; RSS 404 | bloqueado | 200 a veces (2 ofertas) y luego 403/“Security Check” |
+
+**Decisión de implementación:**
+
+- **Computrabajo:** `fetch` + parseo de HTML y JSON-LD (`scrapers/computrabajo.ts`).
+  Busca `capital-federal` y `buenos-aires` por separado, deduplica por URL y
+  obtiene la descripción del detalle. Es la fuente más estable.
+- **LinkedIn:** Chrome headless con `playwright-core` (`scrapers/linkedin.ts`);
+  extrae tarjetas del listado y abre el detalle hasta 8 ofertas. Si responde
+  429/authwall se informa el bloqueo.
+- **Indeed:** Chrome con ventana (`headless: false`, ventana fuera de pantalla y
+  minimizada), con fallback a headless si no hay entorno gráfico
+  (`scrapers/indeed.ts`). Si aparece “Security Check”, “Blocked” o captcha se
+  informa el bloqueo y se corta el detalle; no se intenta resolverlo.
+- **Dependencia nueva justificada:** `playwright-core` (sin descarga de
+  navegador; usa Chrome/Chromium/Edge del sistema vía `CVTOOL_BROWSER_CHANNEL` o
+  `CVTOOL_BROWSER_PATH`). No alcanza con `fetch` porque LinkedIn e Indeed
+  bloquean clientes HTTP simples; `@playwright/test` ya existía como
+  devDependency para E2E y `playwright-core` es su motor sin el runner. Tamaño
+  moderado, mantenimiento activo. En Linux, Indeed necesita sesión gráfica.
+- **Criterios (`JobSearchCriteria`):** texto de búsqueda, lista de palabras clave
+  (al menos una debe aparecer en la oferta), ubicación (default `CABA y GBA`),
+  modalidades (remoto/híbrido/presencial), portales y antigüedad máxima (default
+  7 días).
+- **Filtro y afinidad sin IA (`src/shared/jobSearch.ts`):** alias `JR = Junior`,
+  `SSR = Semi senior`, `SR = Senior` y variantes de género/plural de roles;
+  detección de modalidad en el texto; filtro de ubicación para CABA/GBA (las
+  ofertas remotas se aceptan aunque la empresa esté en otra provincia); afinidad
+  = `analyzeOffer` de `keywords.ts` contra el texto del perfil. Las ofertas con
+  modalidad no declarada solo pasan si están marcadas las tres modalidades.
+- **Persistencia:** migración `002_job_offers.sql` con `job_offers` (URL única
+  por portal, estado `new`/`saved`/`discarded`, `match_pct`, keywords
+  coincidentes, modalidades y descripción en texto plano). Criterios y última
+  corrida se guardan como JSON validado en `settings`.
+- **Rutina diaria:** `startServer` llama a `maybeRunDaily()` si pasaron 24 h
+  desde la última corrida y hay perfil; se desactiva con
+  `CVTOOL_NO_AUTO_SEARCH=1`. La UI poléa `/api/offers/search/status` y muestra
+  progreso por portal. También hay botón **Buscar ofertas ahora**.
+- **Límites de cortesía:** hasta 30 detalles en Computrabajo, 8 en LinkedIn y 4
+  en Indeed, con pausas de 150 ms / 1,5 s / 2 s. Las ofertas sin descripción se
+  listan igual con la info de la tarjeta y afinidad calculada sobre ese texto.
+- **Fallback manual:** cada resultado por portal incluye `searchUrls`; si falla
+  o bloquea se muestra el error y el link de búsqueda pública para abrir a mano.
+- **Seguridad:** el HTML se convierte a texto plano con `stripHtml`; las URLs se
+  validan contra los dominios de cada portal (`isAllowedOfferUrl`) antes de
+  guardarse/mostrarse; no se ejecuta nada del contenido raspado; no se envían
+  perfil ni CV. No se inician sesiones ni se usan cookies del navegador de la
+  persona.
+- **UI:** nueva pantalla `/ofertas` (nav **Ofertas**) con criterios, pestañas
+  Para revisar / Guardadas / Descartadas, tarjetas con link directo, afinidad,
+  keywords, descripción expandible, Descatar/Restaurar y **Adaptar CV** (lleva a
+  Nueva postulación con `?offerId=` y precarga el texto; el borrador guarda la
+  URL/empresa/puesto de la oferta y la marca como `saved`).
+- **E2E repetible:** `scripts/e2e-server.mjs` limpia `.e2e-data` antes de
+  levantar el servidor de Playwright; antes una segunda corrida fallaba por el
+  perfil/postulaciones de la corrida anterior.
+
+**Verificación (2026-12-22):**
+
+- `npm run typecheck`, `npm run lint`, `npm run build`: limpios.
+- `npm test`: **225 tests** (nuevos: funciones puras de búsqueda/links/URLs,
+  parsers de scrapers, servicio con scrapers falsos, API de ofertas, rutina
+  diaria, migración `002`).
+- `npm run test:e2e`: **7 E2E** en Chromium (incluye flujo de Ofertas:
+  listado, afinidad, error por portal con link manual, ver descripción,
+  descartar y adaptar CV precargando la oferta).
+- Búsqueda real con perfil ficticio: Computrabajo devolvió 38 ofertas
+  encontradas / 26 listadas, con descripciones reales y orden por afinidad
+  (33%, 13%, 8%…). LinkedIn devolvió 60 tarjetas cuando no había rate limit.
+  Indeed devolvió 2 ofertas con Chrome con ventana; en otras corridas ambos
+  portales respondieron 429/403 y la app mostró el error y el link manual sin
+  romper los demás portales.
+- Fuera de los tests no se guardó contenido de ofertas ni datos personales.
+
+**Riesgos y límites conocidos:**
+
+- El scraping de LinkedIn e Indeed puede violar sus términos de uso y provocar
+  bloqueos temporales o permanentes de IP/cuenta; la persona lo aceptó
+  explícitamente. No hay login, cookies de sesión ni evasión de captchas.
+- La estructura HTML de los portales cambia; los scrapers requieren
+  mantenimiento. LinkedIn/Indeed pueden fallar según IP, horario y frecuencia.
+- Solo se toma la primera página de resultados de cada portal (sin paginación).
+- Las ofertas sin detalle descargado (por límite o bloqueo) se rankean con el
+  texto de la tarjeta y pueden quedar con match 0.
+- No se probó en Windows/macOS; la detección de Chrome depende de los canales de
+  Playwright y de `CVTOOL_BROWSER_PATH`.
+
+## 2026-12-22 — Sesión local opcional en LinkedIn e Indeed (D-050)
+
+### D-050 — Perfil de Chrome dedicado con inicio de sesión manual
+
+**Pedido:** usar una cuenta propia de LinkedIn (e Indeed) para la búsqueda,
+idealmente una cuenta secundaria “por si las moscas”, en vez de consultar solo
+como visitante. Se explicó que ni siquiera una cuenta secundaria elimina el
+riesgo de restricción/bloqueo por automatización y que los ToS siguen
+aplicando; la persona eligió **perfil dedicado con login manual** y que la
+**búsqueda diaria automática también use esas sesiones**. Esto amplía D-049
+(que decía “sin iniciar sesión”).
+
+**Decisión e implementación:**
+
+- **Nunca se piden ni guardan contraseñas.** La app no lee cookies ni usa el
+  perfil personal de Chrome. Cada portal tiene su propio perfil persistente en
+  `data/browser-profiles/linkedin` y `data/browser-profiles/indeed` (en
+  producción bajo la carpeta de datos del sistema), con permisos `0700` sobre la
+  carpeta. Un archivo local `cvtool-session.json` guarda solo la fecha del
+  último cierre de la ventana de login, no cookies ni credenciales.
+- **Ventana de login manual:** botón en **Ofertas → Sesión en LinkedIn e
+  Indeed** que llama a `POST /api/offers/sessions/:portal/login`. El backend
+  abre un Chrome visible con el perfil dedicado en la página de login
+  (`linkedin.com/login` o `ar.indeed.com`), lo deja abierto y responde. La
+  persona inicia sesión a mano y cierra la ventana; el servidor detecta el
+  cierre (`context.once('close')`), actualiza el estado y registra la fecha.
+  Mientras hay una búsqueda en curso no se pueden abrir ventanas de login; si
+  el perfil está bloqueado por otra ventana se muestra un error claro.
+- **Uso en los scrapers:** LinkedIn e Indeed usan `launchPersistentContext` con
+  su perfil dedicado (Chrome con ventana y fallback headless si no hay sesión
+  gráfica). El resto del flujo es igual: filtros, límites de detalles, pausas,
+  bloqueo ante 429/403/captcha y links manuales. Los selectores de LinkedIn se
+  ampliaron para el DOM con sesión iniciada (`.job-card-container`,
+  `.job-card-list__title`, etc.), además del DOM de visitante; si la sesión
+  venció y aparece login/authwall se muestra un mensaje específico. La
+  extracción con cuenta real no se probó acá (no hay credenciales): requiere
+  que la persona inicie sesión y pruebe.
+- **Riesgo asumido:** automatizar una cuenta puede hacer que LinkedIn/Indeed la
+  restrinjan o bloqueen; se recomienda cuenta secundaria y no compartir el
+  perfil. No hay proxies, stealth, resolución de captchas ni tools agregadas.
+- **Backup/privacidad:** `browser-profiles/` vive bajo la carpeta de datos
+  (ignorada en git en desarrollo). No hay botón de “cerrar sesión” todavía; se
+  puede borrar la carpeta del portal con cv-tool cerrado.
+
+**Verificación (2026-12-22):**
+
+- Smoke test real de `withBrowser` con `profileDir`: Chrome con ventana cargó
+  `example.com` en un perfil temporal, la carpeta quedó con modo `700`.
+- Smoke test real de `openPortalLoginWindow('indeed', ...)`: abrió la ventana,
+  se cerró programáticamente y `waitForClose()` resolvió.
+- `npm run typecheck`, `npm run lint`, `npm run test:e2e` (7 E2E) y
+  `npm test` (**226 tests**, incluye API de sesiones con opener falso y
+  verificación del marcador de fecha) pasan.
+- Pendiente de prueba manual con la cuenta real de la persona: iniciar sesión
+  desde la UI, correr una búsqueda con sesión y confirmar el DOM de LinkedIn.
+
+## 2026-12-22 — Opción de perfil de Chrome personal (D-051)
+
+### D-051 — Usar el perfil real de Chrome (bajo decisión explícita)
+
+**Pedido:** después de implementar el perfil dedicado, la persona eligió
+**usar su Chrome personal** para iniciar sesión e intentar que la búsqueda use
+esa sesión. Se le advirtió que cv-tool no puede adjuntarse a un Chrome ya
+abierto sin depuración remota, que usar el perfil personal mezcla su cuenta
+principal con la automatización y que aumenta el riesgo de bloqueo/privacidad.
+Aun así lo eligió.
+
+**Implementación:**
+
+- Nueva opción persistida en `settings` (`jobSearch.browserProfileMode`):
+  `dedicated` (default) o `personal`. La UI de **Ofertas → Sesión** tiene radios
+  para cambiar de perfil (no se puede cambiar con búsqueda o ventana de login
+  abierta) mediante `PUT /api/offers/sessions/settings`.
+- En modo `personal`, `personalChromeProfileDir()` detecta el directorio real de
+  Chrome (`~/.config/google-chrome` o `chromium` en Linux,
+  `~/Library/Application Support/Google/Chrome` en macOS,
+  `%LOCALAPPDATA%\Google\Chrome\User Data` en Windows, o
+  `CVTOOL_CHROME_PROFILE_DIR` para tests/override). No se cambian permisos del
+  perfil personal.
+- Iniciar sesión o buscar en LinkedIn/Indeed usa `launchPersistentContext` con
+  ese perfil. **Chrome debe estar cerrado por completo**: si está abierto, el
+  bloqueo del perfil se informa con un mensaje claro y no se toca la ventana
+  abierta. El backup de datos no copia los perfiles de Chrome.
+- El marcador de último login en modo personal se guarda en
+  `browser-profiles/<portal>-personal-session.json` (no se escribe nada dentro
+  del perfil personal).
+- Se mantiene el modo dedicado como default seguro; en modo personal la UI
+  muestra una advertencia. El usuario puede volver al dedicado en cualquier
+  momento.
+- Los tests cubren el cambio de modo, el uso de la carpeta personal para el
+  login con un opener falso y el bloqueo del cambio mientras hay una ventana de
+  login abierta.
+
+**Verificación:** `npm run typecheck`, `npm run lint`, `npm test` (**227 tests**)
+y `npm run test:e2e` (7 E2E) pasan. No se probó abrir el perfil real de Chrome
+en esta máquina de desarrollo porque requiere cerrar Chrome; el smoke test del
+perfil persistente se hizo con uno temporal (D-050).
+
+**Riesgos:** usar el Chrome personal expone tu sesión/cookies a la automatización
+local y puede afectar tu cuenta principal; además no se puede usar mientras
+Chrome esté abierto. Para uso diario conviene una cuenta secundaria o volver al
+perfil dedicado.
+
+## 2026-12-22 — LinkedIn con sesión iniciada (D-054)
+
+### D-054 — Scraper de LinkedIn para el DOM nuevo con sesión
+
+**Problema:** al iniciar sesión en LinkedIn (perfil dedicado), la búsqueda
+redirige a `/jobs/search-results?...` con un DOM nuevo: las tarjetas ya no
+tienen `<a href="/jobs/view/...">` sino
+`div[role=button][componentkey="job-card-component-ref-<id>"]` con clases CSS
+ofuscadas; el scraper anterior devolvía 0 resultados sin error. La página de
+detalle tampoco trae JSON-LD ni las clases clásicas: la descripción está en el
+primer `[data-testid="expandable-text-box"]` y un botón “... more” la expande.
+Además, el filtro de ubicación CABA/GBA descartaba localidades del conurbano
+sin la palabra “Buenos Aires” (Pilar, San Miguel).
+
+**Decisión:**
+
+- `extractLinkedinCards` detecta primero las tarjetas nuevas por
+  `componentkey` (id en el sufijo), lee título/empresa/ubicación/fecha de sus
+  `<p>` y arma la URL `https://www.linkedin.com/jobs/view/<id>/`. Mantiene el
+  camino anterior de anchors para la vista visitante y como fallback.
+- `details()` lee el primer `[data-testid="expandable-text-box"]`, hace clic en
+  su botón para expandir la descripción y conserva JSON-LD y clases viejas como
+  fallback.
+- `locationMatches` acepta localidades del conurbano y barrios de CABA cuando
+  el criterio es CABA y GBA.
+- No se agregan logins automáticos, proxies ni evasión de captchas.
+
+**Verificación (2026-12-22):** contra LinkedIn real con el perfil dedicado ya
+logueado en esta máquina: `search()` devolvió 6 ofertas (antes 0) con título,
+empresa, ubicación y modalidad; con los criterios por defecto pasaron el filtro
+2 (Besysoft — Desarrollador/a Junior — Pilar; ViaSano Salud — Analista
+Desarrollador PHP SSR — San Miguel híbrido). `details()` devolvió descripciones
+de 1.228 y 2.343 caracteres y detectó las modalidades. Tests nuevos/ampliados
+en `tests/job-scrapers.test.ts` y `tests/job-search.test.ts`; `typecheck`,
+`lint`, `npm test` (235) y `npm run test:e2e` (8) pasan.
+
+**Riesgos:** LinkedIn puede cambiar el DOM o restringir la cuenta por
+automatización (D-050/D-051); los selectores nuevos dependen de atributos de
+React (`componentkey`) y `data-testid`, y hay que revisarlos si vuelve a dar 0.
+Indeed sigue bloqueando con 403/Security Check; no se intenta evadir el captcha.
+
+## 2026-12-22 — LinkedIn: visitante rinde más que la sesión (D-055)
+
+### D-055 — Consultar LinkedIn como visitante y usar la sesión como respaldo
+
+**Problema:** con la sesión iniciada, LinkedIn 2026 usa la nueva búsqueda
+semántica (`/jobs/search-results?...&infoNotice=ai-job-search`): descarta el
+parámetro `location` del link y muestra una ubicación por defecto (“Belén de
+Escobar (40 km)” en esta máquina; no se verificó si sale de la geolocalización
+por IP o de la ubicación guardada en la cuenta de LinkedIn). Con “Programador”
+y última semana muestra literalmente **6 results** (24 sin filtro de fecha). La
+misma URL sin cookies (vista visitante) respeta la ubicación del link y devuelve
+la búsqueda clásica con **277 vacantes y 60 tarjetas** en la primera página.
+Además, el filtro de keywords en español no reconocía los títulos en inglés
+Developer/Programmer.
+
+**Decisión:**
+
+- LinkedIn se consulta **primero como visitante** en un contexto limpio
+  headless. El perfil con sesión iniciada queda como **respaldo** solo si la
+  consulta de visitante se bloquea (429/403/authwall). La ficha de detalle sigue
+  la misma regla (visitante primero, sesión como respaldo).
+- Alias de keywords: Programador ↔ Programmer(s); Desarrollador ↔
+  Developer(s)/Dev.
+- Se actualiza el texto de **Ofertas → Sesión** y el README para explicar que
+  la sesión de LinkedIn ahora es respaldo, no la vía principal.
+
+**Verificación (2026-12-22):** misma máquina y criterios por defecto:
+`search()` devolvió **60 tarjetas** (antes 6), **26 listadas** por
+keywords/modalidad/ubicación (antes 2) y 2 detalles de prueba trajeron 1.320 y
+3.061 caracteres. `typecheck`, `lint`, **235 tests unitarios** y **8 E2E** pasan.
+
+**Riesgos:** la vista visitante puede recibir 429 intermitente según IP y
+frecuencia (D-049). Si se bloquea se reintenta con la sesión (que puede dar
+menos resultados) y, si también falla, queda el link de búsqueda manual.
+
+## 2026-12-22 — Filtro por portal y “Agregar al tracker” (D-056)
+
+### D-056 — Checkboxes por portal en la lista y alta manual en el tracker
+
+**Pedido:** separar la lista de ofertas por portal (LinkedIn, Computrabajo, etc.)
+con checkboxes y sumar una opción para agregar una oferta al tracker.
+
+**Decisión:**
+
+- Debajo de las pestañas de Ofertas hay checkboxes **“Filtrar lista por
+  portal”** para Computrabajo, LinkedIn e Indeed (los tres marcados por
+  defecto). Filtran solo la lista visible; no tocan los criterios de búsqueda.
+  Los contadores de las pestañas se calculan sobre la lista filtrada.
+- Botón **“Agregar al tracker”** en cada tarjeta:
+  `POST /api/offers/:id/tracker` crea una postulación `draft` con empresa,
+  puesto, URL, texto de la oferta (encabezado + descripción), match % y
+  keywords faltantes recalculados contra el perfil actual. No genera PDFs
+  (`cvPath` y `letterPath` quedan null) y marca la oferta como `saved`.
+- Si ya existe una postulación con la misma URL, el endpoint devuelve la
+  existente (`alreadyTracked: true`) sin duplicar; la tarjeta muestra **“En el
+  tracker”** enlazando al tracker.
+- Al entrar por **Adaptar CV** desde una oferta que ya está en el tracker,
+  Nueva postulación recupera esa postulación por URL como borrador previo: al
+  generar la vista previa se reemplaza en lugar de crear una fila duplicada.
+- El alta manual queda como borrador; no se marca como enviada hasta que la
+  persona lo confirme en el tracker.
+
+**Verificación:** `typecheck`, `lint`, `build`, **236 tests unitarios** y
+**9 E2E** pasan. El E2E nuevo cubre checkboxes de portal (contadores, vacío
+sin portales), “En el tracker” para una oferta ya existente y el alta desde
+el botón moviendo la oferta a Guardadas. El test de integración cubre alta,
+match %, historia inicial, sin PDFs, no duplicado y 404.
+
 ## [VERIFICAR] de PROJECT.md §10.2
 
 | Punto                                          | Resultado                                                                                                                                                                  |
