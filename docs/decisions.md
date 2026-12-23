@@ -1289,6 +1289,73 @@ local y puede afectar tu cuenta principal; además no se puede usar mientras
 Chrome esté abierto. Para uso diario conviene una cuenta secundaria o volver al
 perfil dedicado.
 
+## 2026-12-22 — Descubrimiento de OpenCode 2.6.4 (D-052)
+
+### D-052 — `service.json` en `~/.local/state` y campo `url`
+
+**Problema:** en esta máquina OpenCode se actualizó a 2.6.4. El servicio en
+segundo plano ahora escribe `~/.local/state/opencode/service.json` con
+`{ id, version, url, pid, password }`; el `~/.config/opencode/service.json`
+anterior quedó con solo `{ password }` y sin `port`. `discoverOpenCodeConfig`
+leía únicamente el de config y esperaba `port`, así que el parseo fallaba y caía
+a `http://127.0.0.1:4096` (donde no escucha nada). Resultado: la app mostraba
+OpenCode no disponible, no se podía generar el perfil y la búsqueda de ofertas
+quedaba bloqueada por falta de perfil.
+
+**Decisión:**
+
+- El esquema del `service.json` acepta las dos formas: `{ url, password }`
+  (2.6+) o `{ port, password }` (anterior).
+- Se prueban primero `$XDG_STATE_HOME/opencode/service.json` (o
+  `~/.local/state/opencode/service.json`) y después
+  `$XDG_CONFIG_HOME/opencode/service.json` (o
+  `~/.config/opencode/service.json`).
+- Se mantienen `CVTOOL_OPENCODE_URL` / `OPENCODE_SERVER_URL` +
+  `OPENCODE_SERVER_PASSWORD` con prioridad y el fallback a
+  `http://127.0.0.1:4096`.
+- No cambia el contrato verificado: `GET /api/info`, `GET /api/model` y
+  `POST /api/experimental/generate/text` con
+  `{ prompt, model: { providerID, id, variant? } }` y respuesta
+  `{ data: { text } }` siguen funcionando en 2.6.4.
+
+**Verificación (2026-12-22):** contra OpenCode 2.6.4 real en esta máquina:
+`isAvailable()` true, `getServerInfo()` devuelve `2.6.4`, `listModels()` lista
+43 modelos (33 de `opencode-go`, incluido `deepseek-v4.1-flash` con variante
+`low`) y `generate()` con el modelo por defecto respondió `ok` en ~1 s. En el
+primer intento el servidor devolvió `Model not found` mientras terminaba de
+cargar; el reintento inmediato funcionó. Tests nuevos en
+`tests/opencode-discovery.test.ts` (7 casos, incluidos XDG y prioridad de
+env). `npm run typecheck`, `npm run lint` y `npm test` (234 tests) pasan.
+
+## 2026-12-22 — Botón “Ya tiré el CV” (D-053)
+
+### D-053 — Informar que el CV se envió desde la vista previa
+
+**Pedido:** sumar un botón para informar que se tiró el CV y que se sume al
+tracker de CVs tirados (enviados).
+
+**Decisión:**
+
+- En la vista previa, junto a las descargas y antes de “Borrar del tracker”,
+  aparece **“Ya tiré el CV”** mientras la postulación esté en borrador.
+- Al tocarlo se llama a `PATCH /api/applications/:id` con `{ status: 'sent' }`:
+  el servidor pasa el estado a `sent`, completa `sent_at` la primera vez y
+  agrega la entrada al historial. No se agrega ni duplica una fila: la
+  postulación ya se había guardado como borrador al generar la vista previa.
+- El botón queda deshabilitado mientras guarda y se reemplaza por **✓ CV
+  tirado** cuando la postulación está enviada. La tarjeta inferior muestra
+  “Postulación #N marcada como enviada (CV tirado)”.
+- En el tracker la fila queda con estado **Enviada**, fecha de envío y suma al
+  contador **CVs enviados**. Se puede seguir cambiando el estado o eliminarla
+  desde el tracker como antes.
+- No se marca como enviada automáticamente: solo esta acción explícita (o el
+  selector de estado del tracker) cambia `status` a `sent`.
+
+**Verificación:** `typecheck`, `lint`, `build`, 234 tests unitarios y **8 E2E**
+(7 anteriores + “botón Ya tiré el CV: marca como enviada y suma al tracker”)
+pasan. El E2E verifica estado `sent`, `sentAt`, contador de CVs enviados y la
+fila Enviada en el tracker.
+
 ## 2026-12-22 — LinkedIn con sesión iniciada (D-054)
 
 ### D-054 — Scraper de LinkedIn para el DOM nuevo con sesión

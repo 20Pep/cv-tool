@@ -76,8 +76,11 @@ adaptador descubre el servicio local en este orden:
 
 1. `CVTOOL_OPENCODE_URL` (o `OPENCODE_SERVER_URL`) +
    `OPENCODE_SERVER_PASSWORD`.
-2. `~/.config/opencode/service.json`.
-3. `http://127.0.0.1:4096`.
+2. `~/.local/state/opencode/service.json` (OpenCode 2.6+; o
+   `$XDG_STATE_HOME/opencode/service.json`).
+3. `~/.config/opencode/service.json` (versiones anteriores; o
+   `$XDG_CONFIG_HOME/opencode/service.json`).
+4. `http://127.0.0.1:4096`.
 
 ## Primer uso
 
@@ -103,7 +106,8 @@ adaptador descubre el servicio local en este orden:
    CV.
 4. **Nueva**: pegá la oferta completa y todo el contexto en una sola caja.
    cv-tool detecta empresa y puesto del texto, genera la vista previa y guarda
-   la postulación como borrador en el tracker.
+   la postulación como borrador en el tracker. Cuando envíes el CV, tocá
+   **Ya tiré el CV** para que cuente como enviada.
 5. **Tracker**: seguí los estados e historial, mirá los CVs enviados y exportá
    el historial a Excel.
 6. **Ajustes**: cambiá el modelo o volvé a probar la conexión cuando quieras.

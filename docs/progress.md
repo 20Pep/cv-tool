@@ -50,6 +50,29 @@
 - [ ] Indeed sigue respondiendo 403/Security Check; no se evade captcha (regla
       del proyecto). Usar Computrabajo, LinkedIn con sesión o el link manual.
 
+## Botón “Ya tiré el CV” (2026-12-22)
+
+- [x] En la vista previa de la postulación, botón **“Ya tiré el CV”**: marca la
+      postulación como `sent` (`PATCH /api/applications/:id`), le asigna
+      `sent_at`, registra el historial y la suma a los **CVs enviados** del
+      tracker. Cuando ya está enviada muestra el estado **✓ CV tirado**.
+- [x] Textos actualizados en la vista previa, el tracker y el README; no se
+      inventa nada nuevo ni se marca como enviada automáticamente.
+- [x] `npm run build`, `npm run test:e2e` (8 E2E, incluido el botón nuevo),
+      `typecheck`, `lint` y 234 tests unitarios pasan.
+
+## OpenCode 2.6.4: descubrimiento del servicio (2026-12-22)
+
+- [x] `discoverOpenCodeConfig` lee el `service.json` nuevo de OpenCode 2.6+ en
+      `~/.local/state/opencode/` (`url` + `password`) y mantiene el anterior en
+      `~/.config/opencode/` (`port` + `password`), con soporte de
+      `XDG_STATE_HOME`/`XDG_CONFIG_HOME`.
+- [x] Verificado contra OpenCode 2.6.4 real: disponible, 43 modelos y
+      generación de prueba `ok`. 7 tests nuevos de descubrimiento; 234 tests
+      pasan (`typecheck` y `lint` limpios).
+- [ ] Probar en la UI: Ajustes → Probar conexión, Perfil → Generar perfil con
+      IA y guardar, y recién después Ofertas → Buscar ofertas ahora.
+
 ## Búsqueda de ofertas en portales (2026-12-22)
 
 - [x] Cambio de alcance documentado en `AGENTS.md`, `PROJECT.md`, `README.md` y

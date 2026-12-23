@@ -45,10 +45,27 @@ const ErrorResponse = z.object({
   retryAfterMs: z.number().optional(),
 });
 
-const ServiceFile = z.object({
-  port: z.number().int().positive(),
-  password: z.string().min(1),
-});
+const ServiceFile = z.union([
+  // OpenCode 2.6+ guarda el servicio en ~/.local/state/opencode/service.json
+  // con la URL completa.
+  z.object({
+    url: z.string().url(),
+    password: z.string().min(1),
+  }),
+  // Versiones anteriores lo guardaban en ~/.config/opencode/service.json con
+  // puerto y password (sin host).
+  z.object({
+    port: z.number().int().positive(),
+    password: z.string().min(1),
+  }),
+]);
+
+export interface OpenCodeDiscoveryOptions {
+  /** Home alternativo para tests. */
+  home?: string;
+  /** Variables de entorno alternativas para tests. */
+  env?: NodeJS.ProcessEnv;
+}
 
 export interface OpenCodeConfig {
   url: string;
@@ -213,15 +230,22 @@ export async function createOpenCodeProvider(config?: OpenCodeConfig): Promise<O
  *
  * Orden:
  * 1. CVTOOL_OPENCODE_URL / OPENCODE_SERVER_URL + OPENCODE_SERVER_PASSWORD.
- * 2. ~/.config/opencode/service.json (servicio en segundo plano de OpenCode).
- * 3. http://127.0.0.1:4096 (serve clásico).
+ * 2. service.json en el directorio de estado (`~/.local/state/opencode` o
+ *    `$XDG_STATE_HOME`), formato nuevo de OpenCode 2.6+ con `url`.
+ * 3. service.json en el directorio de configuración (`~/.config/opencode` o
+ *    `$XDG_CONFIG_HOME`), formato anterior con `port`.
+ * 4. http://127.0.0.1:4096 (serve clásico).
  *
  * El password nunca se loguea ni se incluye en errores.
  */
-export async function discoverOpenCodeConfig(): Promise<OpenCodeConfig> {
-  const username = process.env.OPENCODE_SERVER_USERNAME ?? 'opencode';
-  const envPassword = process.env.OPENCODE_SERVER_PASSWORD;
-  const explicitUrl = process.env.CVTOOL_OPENCODE_URL ?? process.env.OPENCODE_SERVER_URL;
+export async function discoverOpenCodeConfig(
+  options: OpenCodeDiscoveryOptions = {},
+): Promise<OpenCodeConfig> {
+  const env = options.env ?? process.env;
+  const home = options.home ?? homedir();
+  const username = env.OPENCODE_SERVER_USERNAME ?? 'opencode';
+  const envPassword = env.OPENCODE_SERVER_PASSWORD;
+  const explicitUrl = env.CVTOOL_OPENCODE_URL ?? env.OPENCODE_SERVER_URL;
 
   if (explicitUrl !== undefined && explicitUrl.length > 0) {
     return {
@@ -231,21 +255,25 @@ export async function discoverOpenCodeConfig(): Promise<OpenCodeConfig> {
     };
   }
 
-  const servicePath = path.join(homedir(), '.config', 'opencode', 'service.json');
+  for (const servicePath of serviceFilePaths(home, env)) {
+    try {
+      const raw = await readFile(servicePath, 'utf8');
+      const parsed = ServiceFile.safeParse(JSON.parse(raw));
 
-  try {
-    const raw = await readFile(servicePath, 'utf8');
-    const parsed = ServiceFile.safeParse(JSON.parse(raw));
+      if (parsed.success) {
+        const service = parsed.data;
+        const url =
+          'url' in service ? service.url.replace(/\/+$/, '') : `http://127.0.0.1:${service.port}`;
 
-    if (parsed.success) {
-      return {
-        url: `http://127.0.0.1:${parsed.data.port}`,
-        username,
-        password: envPassword ?? parsed.data.password,
-      };
+        return {
+          url,
+          username,
+          password: envPassword ?? service.password,
+        };
+      }
+    } catch {
+      // Sin service.json legible se prueba la siguiente ubicación.
     }
-  } catch {
-    // Sin service.json se intenta el puerto clásico.
   }
 
   return {
@@ -253,6 +281,20 @@ export async function discoverOpenCodeConfig(): Promise<OpenCodeConfig> {
     username,
     password: envPassword ?? '',
   };
+}
+
+function serviceFilePaths(home: string, env: NodeJS.ProcessEnv): string[] {
+  const stateBase = nonEmpty(env.XDG_STATE_HOME) ?? path.join(home, '.local', 'state');
+  const configBase = nonEmpty(env.XDG_CONFIG_HOME) ?? path.join(home, '.config');
+
+  return [
+    path.join(stateBase, 'opencode', 'service.json'),
+    path.join(configBase, 'opencode', 'service.json'),
+  ];
+}
+
+function nonEmpty(value: string | undefined): string | undefined {
+  return value === undefined || value.length === 0 ? undefined : value;
 }
 
 function toOpenCodeModel(model: ModelRef): Record<string, string> {

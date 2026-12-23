@@ -321,6 +321,75 @@ test('tracker: elimina una postulación con confirmación', async ({ page }) => 
   await expect(rows).toHaveCount(initialCount - 1);
 });
 
+test('botón Ya tiré el CV: marca como enviada y suma al tracker', async ({ page }) => {
+  await page.context().addCookies([
+    {
+      name: 'cvtool_session',
+      value: 'e2e-session',
+      domain: '127.0.0.1',
+      path: '/',
+    },
+  ]);
+
+  await page.goto('/');
+  const savedProfile = await page.request.put('/api/profile', { data: { profile } });
+  expect(savedProfile.ok()).toBe(true);
+
+  const beforeResponse = await page.request.get('/api/applications');
+  expect(beforeResponse.ok()).toBe(true);
+  const beforeApps = (
+    (await beforeResponse.json()) as {
+      applications: { sentAt: string | null }[];
+    }
+  ).applications;
+  const sentBefore = beforeApps.filter((application) => application.sentAt !== null).length;
+
+  const preview = buildMockPreview();
+  await page.route('**/api/applications/preview', (route) => route.fulfill({ json: preview }));
+
+  await page.reload();
+  await page.getByPlaceholder(/Pegá acá el texto completo de la oferta/).fill(offer);
+  await page.getByRole('button', { name: 'Generar vista previa' }).click();
+
+  // La postulación se guardó como borrador automáticamente.
+  const summary = page.getByText(/Postulación #\d+ guardada como borrador automáticamente\./);
+  await expect(summary).toBeVisible();
+  const summaryText = (await summary.textContent()) ?? '';
+  const applicationId = Number(/Postulación #(\d+)/.exec(summaryText)?.[1]);
+  expect(applicationId).toBeGreaterThan(0);
+
+  // El botón informa que se tiró el CV y la pasa a “enviada”.
+  await page.getByRole('button', { name: 'Ya tiré el CV' }).click();
+  await expect(
+    page.getByText('CV marcado como enviado. Ya suma en el tracker de CVs enviados.'),
+  ).toBeVisible();
+  await expect(page.getByText('✓ CV tirado')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Ya tiré el CV' })).toHaveCount(0);
+  await expect(
+    page.getByText(`Postulación #${applicationId} marcada como enviada (CV tirado).`),
+  ).toBeVisible();
+
+  const afterResponse = await page.request.get('/api/applications');
+  const afterApps = (
+    (await afterResponse.json()) as {
+      applications: { id: number; status: string; sentAt: string | null }[];
+    }
+  ).applications;
+  const updated = afterApps.find((application) => application.id === applicationId);
+  expect(updated?.status).toBe('sent');
+  expect(updated?.sentAt).not.toBeNull();
+  expect(afterApps.filter((application) => application.sentAt !== null).length).toBe(
+    sentBefore + 1,
+  );
+
+  // En el tracker aparece como Enviada y suma al contador de CVs enviados.
+  await page.getByRole('link', { name: 'Ir al tracker' }).click();
+  await expect(page.getByRole('heading', { name: 'Tracker', level: 1 })).toBeVisible();
+  const firstRow = page.locator('tbody tr').first();
+  await expect(firstRow.getByRole('combobox')).toHaveValue('sent');
+  await expect(page.getByText(`${sentBefore + 1} CVs enviados`)).toBeVisible();
+});
+
 function buildMockPreview(): PreviewApplicationResponse {
   const nova = profile.experience.find(
     (experience: { id: string }) => experience.id === 'exp-nova',

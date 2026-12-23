@@ -414,8 +414,9 @@ export function TrackerPage() {
         </p>
         <h1 className="mt-3 text-3xl font-semibold tracking-tight">Tracker</h1>
         <p className="mt-3 max-w-2xl text-base leading-7 text-slate-600">
-          Las postulaciones quedan como borrador al generarlas. Marcá “Enviada” cuando efectivamente
-          envíes la tuya y seguí el proceso desde acá.
+          Las postulaciones quedan como borrador al generarlas. Cuando envíes el CV, tocá “Ya tiré
+          el CV” en la vista previa o marcá el estado “Enviada” acá y seguí el proceso desde el
+          tracker.
         </p>
       </header>
 

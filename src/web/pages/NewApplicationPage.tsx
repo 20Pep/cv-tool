@@ -81,6 +81,7 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
   const [saving, setSaving] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
   const [saved, setSaved] = useState<ApplicationInfo | null>(null);
+  const [markingSent, setMarkingSent] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [downloading, setDownloading] = useState<'cv' | 'letter' | null>(null);
@@ -609,6 +610,34 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
     }
   };
 
+  /** Informa que el CV ya se envió: pasa el borrador a “sent” en el tracker. */
+  const markAsSent = async () => {
+    const current = savedRef.current;
+
+    if (current === null || current.status === 'sent') {
+      return;
+    }
+
+    setMarkingSent(true);
+    setError(null);
+    setMessage(null);
+
+    try {
+      const response = await apiSend(
+        `/api/applications/${current.id}`,
+        'PATCH',
+        { status: 'sent' },
+        ApplicationResponseSchema,
+      );
+      rememberSaved(response.application);
+      setMessage('CV marcado como enviado. Ya suma en el tracker de CVs enviados.');
+    } catch (caught) {
+      setError(`No pude marcar el CV como enviado. ${messageFor(caught)}`);
+    } finally {
+      setMarkingSent(false);
+    }
+  };
+
   const retrySave = () => {
     if (preview === null) {
       return;
@@ -1022,8 +1051,9 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
                 <h2 className="text-lg font-semibold">¿Te sirve este CV?</h2>
                 <p className="mt-1 text-sm text-emerald-900">
                   La postulación ya se guardó como borrador en el tracker al generar la vista
-                  previa. Descargá los PDFs o copiá la carta cuando quieras; si al final no la vas a
-                  enviar, borrala desde acá.
+                  previa. Descargá los PDFs o copiá la carta cuando quieras; cuando envíes el CV,
+                  tocá <strong>Ya tiré el CV</strong> para que cuente como enviada. Si al final no
+                  la vas a enviar, borrala desde acá.
                 </p>
                 <div className="mt-4 flex flex-wrap gap-3">
                   <button
@@ -1067,6 +1097,25 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
                       </button>
                     </>
                   ) : null}
+                  {saved === null ? null : saved.status === 'sent' ? (
+                    <span
+                      title="La postulación está marcada como enviada en el tracker."
+                      className="inline-flex items-center gap-2 rounded-lg border border-emerald-300 bg-emerald-100 px-4 py-2.5 text-sm font-medium text-emerald-900"
+                    >
+                      ✓ CV tirado
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void markAsSent()}
+                      disabled={markingSent || saving || deleting}
+                      title="Marca la postulación como enviada y la suma a los CVs enviados del tracker."
+                      className="inline-flex items-center gap-2 rounded-lg bg-emerald-800 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-emerald-900 disabled:cursor-not-allowed disabled:bg-emerald-300"
+                    >
+                      {markingSent ? <IconSpinner className="h-4 w-4" /> : null}
+                      {markingSent ? 'Marcando como enviado…' : 'Ya tiré el CV'}
+                    </button>
+                  )}
                   {saving ? (
                     <button
                       type="button"
@@ -1126,15 +1175,16 @@ export function NewApplicationPage({ initialProfile }: { initialProfile?: Master
                   <p className="mt-3 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
                     Tenés {pendingStretchCount}{' '}
                     {pendingStretchCount === 1 ? 'ajuste marcado' : 'ajustes marcados'} sin
-                    confirmar. La postulación ya quedó guardada como borrador; revisalos antes de
-                    enviar el CV.
+                    confirmar. La postulación ya quedó guardada; revisalos antes de enviar el CV.
                   </p>
                 ) : null}
 
                 {saved === null ? null : (
                   <div className="mt-5 flex flex-wrap items-center gap-3 rounded-xl border border-emerald-200 bg-white p-4 text-sm text-emerald-900">
                     <p className="font-medium">
-                      Postulación #{saved.id} guardada como borrador automáticamente.
+                      {saved.status === 'sent'
+                        ? `Postulación #${saved.id} marcada como enviada (CV tirado).`
+                        : `Postulación #${saved.id} guardada como borrador automáticamente.`}
                     </p>
                     <Link
                       to="/tracker"
